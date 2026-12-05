@@ -1,1 +1,114 @@
-﻿/* ClipForge global styles */
+﻿:root {
+  --cf-bg: #f4f5f7;
+  --cf-surface: #ffffff;
+  --cf-border: #d9dde3;
+  --cf-text: #16181d;
+  --cf-muted: #5c6473;
+  --cf-btn-bg: #e7eaef;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --cf-bg: #111318;
+    --cf-surface: #1a1d24;
+    --cf-border: #2b303b;
+    --cf-text: #eef1f6;
+    --cf-muted: #9aa3b2;
+    --cf-btn-bg: #252a34;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--cf-bg);
+  color: var(--cf-text);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.cf-shell {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr) 220px;
+  grid-template-columns: 260px minmax(0, 1fr) 280px;
+  grid-template-areas:
+    'topbar topbar topbar'
+    'left preview right'
+    'timeline timeline timeline';
+  gap: 8px;
+  padding: 8px;
+}
+
+.cf-topbar {
+  grid-area: topbar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  background: var(--cf-surface);
+  border: 1px solid var(--cf-border);
+  border-radius: 6px;
+}
+
+.cf-brand {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.cf-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cf-actions button {
+  padding: 6px 12px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  background: var(--cf-btn-bg);
+  color: var(--cf-text);
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.cf-panel {
+  background: var(--cf-surface);
+  border: 1px solid var(--cf-border);
+  border-radius: 6px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.cf-panel h2 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.cf-left {
+  grid-area: left;
+}
+
+.cf-preview {
+  grid-area: preview;
+}
+
+.cf-right {
+  grid-area: right;
+}
+
+.cf-timeline {
+  grid-area: timeline;
+}
+
+.cf-muted {
+  margin: 0;
+  color: var(--cf-muted);
+  font-size: 0.9rem;
+}
