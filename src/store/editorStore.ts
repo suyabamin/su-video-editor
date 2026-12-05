@@ -848,9 +848,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     const placementMessages = lastOverlap
-      ? [
-          `Text clip was placed after ${lastOverlap.text ?? 'existing clip'} on ${track.name}.`,
-        ]
+      ? [`Text clip was placed after ${lastOverlap.text ?? 'existing clip'} on ${track.name}.`]
       : [];
 
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
@@ -951,11 +949,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const base = withTextDefaults(clip);
     const nextText =
-      patch.text !== undefined
-        ? patch.text.trim().length === 0
-          ? 'Text'
-          : patch.text
-        : base.text;
+      patch.text !== undefined ? (patch.text.trim().length === 0 ? 'Text' : patch.text) : base.text;
     const nextFontSizePct =
       patch.fontSizePct !== undefined ? clamp(patch.fontSizePct, 2, 20) : base.fontSizePct;
     const nextColor = patch.color !== undefined ? patch.color : base.color;

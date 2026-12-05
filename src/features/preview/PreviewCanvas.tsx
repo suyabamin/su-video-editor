@@ -203,12 +203,7 @@ export function PreviewCanvas() {
         return;
       }
       const localTime = Math.max(0, state.playhead - liveClip.startOnTimeline);
-      const gain = effectiveVolume(
-        liveClip,
-        liveTrack,
-        localTime,
-        clipTimelineDuration(liveClip),
-      );
+      const gain = effectiveVolume(liveClip, liveTrack, localTime, clipTimelineDuration(liveClip));
       applyMediaGain(video, gain);
     };
 

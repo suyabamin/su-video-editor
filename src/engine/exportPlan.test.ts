@@ -359,9 +359,30 @@ describe('buildExportPlan', () => {
 
   it('produces textSegments with scaled pixel size for 720p and 1080p, skips muted text, and applies speed', () => {
     const tracks: Track[] = [
-      { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['vclip'], muted: false, locked: false },
-      { id: 'text-1', kind: 'text', name: 'Text 1', clipIds: ['tclip'], muted: false, locked: false },
-      { id: 'text-2', kind: 'text', name: 'Text 2', clipIds: ['tmuted'], muted: true, locked: false },
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['vclip'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'text-1',
+        kind: 'text',
+        name: 'Text 1',
+        clipIds: ['tclip'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'text-2',
+        kind: 'text',
+        name: 'Text 2',
+        clipIds: ['tmuted'],
+        muted: true,
+        locked: false,
+      },
     ];
     const clips: Record<string, Clip> = {
       vclip: {
