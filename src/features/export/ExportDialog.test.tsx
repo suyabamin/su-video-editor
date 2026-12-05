@@ -20,10 +20,24 @@ function seedTimelineClip() {
     },
     mediaOrder: ['m1'],
     tracks: [
-      { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: false,
+        locked: false,
+      },
     ],
     clips: {
-      c1: { id: 'c1', mediaId: 'm1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
+      c1: {
+        id: 'c1',
+        mediaId: 'm1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 5,
+      },
     },
     timelineDuration: 10,
   });
