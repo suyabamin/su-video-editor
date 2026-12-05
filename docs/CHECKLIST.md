@@ -1,0 +1,42 @@
+# Acceptance Checklist
+
+Run these checks after each phase. Mark each item only after testing in the browser.
+
+## Setup
+- [ ] `npm install` succeeds with no errors
+- [ ] `npm run dev` opens the app at localhost
+- [ ] `npm run build` succeeds
+- [ ] `npm run typecheck` passes
+- [ ] Privacy test passes (no storage APIs in src/)
+
+## Import
+- [ ] Imports MP4 (H.264) video
+- [ ] Imports MP3 and WAV audio
+- [ ] Imports JPG and PNG images
+- [ ] Rejects unsupported file with a clear message
+- [ ] Large file (over 500 MB) shows a warning
+
+## Timeline
+- [ ] Clip appears on timeline after drag or add
+- [ ] Trim left and right changes duration correctly
+- [ ] Split creates two clips at playhead
+- [ ] Delete removes clip and its Blob URL is revoked
+- [ ] Undo and redo work for each action
+- [ ] Playhead stays in sync with preview
+
+## Export
+- [ ] 720p MP4 downloads and plays in VLC
+- [ ] 1080p MP4 downloads and plays in VLC
+- [ ] Audio is present and in sync
+- [ ] Progress bar moves from 0 to 100
+- [ ] UI stays responsive during export
+
+## Privacy
+- [ ] Reload clears all media and timeline
+- [ ] Network tab shows no upload of media
+- [ ] Application tab shows no IndexedDB or LocalStorage entries for the project
+- [ ] Closing tab with content shows warning
+
+## Legal and naming
+- [ ] No KineMaster or CapCut name in UI, code, or file names
+- [ ] No KineMaster icons, images, or assets used
