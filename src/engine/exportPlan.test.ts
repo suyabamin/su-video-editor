@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { MAX_EXPORT_SECONDS, RESOLUTIONS, buildExportPlan } from './exportPlan.ts';
+import type { Clip, MediaAsset, Track } from './types.ts';
+
+const baseMedia: Record<string, MediaAsset> = {
+  v1: {
+    id: 'v1',
+    name: 'video1.mp4',
+    kind: 'video',
+    mimeType: 'video/mp4',
+    sizeBytes: 1000,
+    url: 'blob:v1',
+    durationSec: 20,
+  },
+  img1: {
+    id: 'img1',
+    name: 'title.png',
+    kind: 'image',
+    mimeType: 'image/png',
+    sizeBytes: 500,
+    url: 'blob:img1',
+    durationSec: 0,
+  },
+  a1: {
+    id: 'a1',
+    name: 'music.mp3',
+    kind: 'audio',
+    mimeType: 'audio/mpeg',
+    sizeBytes: 800,
+    url: 'blob:a1',
+    durationSec: 30,
+  },
+};
+
+describe('buildExportPlan', () => {
+  it('returns an error when there are no clips', () => {
+    const tracks: Track[] = [
+      { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: [], muted: false, locked: false },
+    ];
+    expect(buildExportPlan({ tracks, clips: {}, media: baseMedia, resolution: '720p' })).toEqual({
+      error: 'Add at least one clip before exporting.',
+    });
+  });
+
+  it('skips muted tracks and preserves Video 1 before Video 2 order', () => {
+    const tracks: Track[] = [
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'video-2',
+        kind: 'video',
+        name: 'Video 2',
+        clipIds: ['c2'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['c3'],
+        muted: true,
+        locked: false,
+      },
+    ];
+    const clips: Record<string, Clip> = {
+      c1: { id: 'c1', mediaId: 'v1', trackId: 'video-1', startOnTimeline: 0, inPoint: 2, outPoint: 8 },
+      c2: { id: 'c2', mediaId: 'img1', trackId: 'video-2', startOnTimeline: 3, inPoint: 0, outPoint: 5 },
+      c3: { id: 'c3', mediaId: 'a1', trackId: 'audio-1', startOnTimeline: 0, inPoint: 0, outPoint: 15 },
+    };
+
+    const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '1080p' });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.resolution).toEqual(RESOLUTIONS['1080p']);
+    expect(result.audioSegments).toEqual([]);
+    expect(result.videoSegments).toEqual([
+      {
+        mediaId: 'v1',
+        sourceUrl: 'blob:v1',
+        kind: 'video',
+        timelineStart: 0,
+        timelineEnd: 6,
+        sourceIn: 2,
+      },
+      {
+        mediaId: 'img1',
+        sourceUrl: 'blob:img1',
+        kind: 'image',
+        timelineStart: 3,
+        timelineEnd: 8,
+        sourceIn: 0,
+      },
+    ]);
+    expect(result.duration).toBe(8);
+  });
+
+  it('warns on long exports over MAX_EXPORT_SECONDS and ignores text clips with a warning', () => {
+    const tracks: Track[] = [
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'text-1',
+        kind: 'text',
+        name: 'Text 1',
+        clipIds: ['t1'],
+        muted: false,
+        locked: false,
+      },
+    ];
+    const clips: Record<string, Clip> = {
+      c1: {
+        id: 'c1',
+        mediaId: 'v1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: MAX_EXPORT_SECONDS + 5,
+      },
+      t1: {
+        id: 't1',
+        mediaId: 'missing',
+        trackId: 'text-1',
+        startOnTimeline: 1,
+        inPoint: 0,
+        outPoint: 4,
+      },
+    };
+
+    const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.duration).toBe(MAX_EXPORT_SECONDS + 5);
+    expect(result.warnings).toContain('Text clips are not exported yet.');
+    expect(result.warnings).toContain(
+      'Long export: this may take several minutes or run out of memory.',
+    );
+  });
+});
