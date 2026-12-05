@@ -138,8 +138,8 @@ export function setVolume(c: Clip, v: number): Clip {
 /** Set audio fade-in and fade-out durations, scaling proportionally if they exceed duration. */
 export function setFades(c: Clip, fadeIn: number, fadeOut: number, duration: number): Clip {
   const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
-  let fIn = Number.isFinite(fadeIn) ? Math.min(safeDur, Math.max(0, fadeIn)) : 0;
-  let fOut = Number.isFinite(fadeOut) ? Math.min(safeDur, Math.max(0, fadeOut)) : 0;
+  let fIn = Number.isFinite(fadeIn) ? Math.max(0, fadeIn) : 0;
+  let fOut = Number.isFinite(fadeOut) ? Math.max(0, fadeOut) : 0;
 
   const total = fIn + fOut;
   if (total > safeDur && total > 0) {
