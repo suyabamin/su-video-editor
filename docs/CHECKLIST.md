@@ -3,6 +3,7 @@
 Run these checks after each phase. Mark each item only after testing in the browser.
 
 ## Setup
+
 - [ ] `npm install` succeeds with no errors
 - [ ] `npm run dev` opens the app at localhost
 - [ ] `npm run build` succeeds
@@ -10,6 +11,7 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Privacy test passes (no storage APIs in src/)
 
 ## Import
+
 - [ ] Imports MP4 (H.264) video
 - [ ] Imports MP3 and WAV audio
 - [ ] Imports JPG and PNG images
@@ -17,6 +19,7 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Large file (over 500 MB) shows a warning
 
 ## Timeline
+
 - [ ] Clip appears on timeline after drag or add
 - [ ] Trim left and right changes duration correctly
 - [ ] Split creates two clips at playhead
@@ -25,6 +28,7 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Playhead stays in sync with preview
 
 ## Export
+
 - [ ] 720p MP4 downloads and plays in VLC
 - [ ] 1080p MP4 downloads and plays in VLC
 - [ ] Audio is present and in sync
@@ -32,11 +36,13 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] UI stays responsive during export
 
 ## Privacy
+
 - [ ] Reload clears all media and timeline
 - [ ] Network tab shows no upload of media
 - [ ] Application tab shows no IndexedDB or LocalStorage entries for the project
 - [ ] Closing tab with content shows warning
 
 ## Legal and naming
+
 - [ ] No KineMaster or CapCut name in UI, code, or file names
 - [ ] No KineMaster icons, images, or assets used
