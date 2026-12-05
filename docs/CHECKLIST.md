@@ -21,10 +21,14 @@ Run these checks after each phase. Mark each item only after testing in the brow
 ## Timeline
 
 - [x] Clip appears on timeline after drag or add
+- [x] Track picker targets Video 1/Video 2 or Audio 1/Audio 2 by media kind
+- [x] Overlap shift reports placement message and reveals new clip
 - [x] Trim left and right changes duration correctly
 - [x] Split creates two clips at playhead
 - [x] Delete removes clip and its Blob URL is revoked (deleteSelectedClip removes clip; removeMedia revokes Blob URL)
 - [x] Undo and redo work for each action
+- [x] Image clip, Video 2 priority, unmuted audio mapping, and clock math tested
+- [ ] Image and audio clip playback in preview (manual check)
 - [ ] Playhead stays in sync with preview (manual check)
 
 ## Export
