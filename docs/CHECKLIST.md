@@ -25,7 +25,7 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Split creates two clips at playhead
 - [ ] Delete removes clip and its Blob URL is revoked
 - [ ] Undo and redo work for each action
-- [ ] Playhead stays in sync with preview
+- [ ] Playhead stays in sync with preview (manual check)
 
 ## Export
 
