@@ -55,3 +55,13 @@ Run these checks after each phase. Mark each item only after testing in the brow
 
 - [ ] No KineMaster or CapCut name in UI, code, or file names
 - [ ] No KineMaster icons, images, or assets used
+
+## Phase 2A
+
+- [x] Clip properties (`volume`, `fadeInSec`, `fadeOutSec`, `rotation`, `flipH`, `flipV`) and `withClipDefaults`
+- [x] Clip operation helpers (`setVolume`, `setFades`, `rotateClip`, `toggleFlip`, `fadeGain`)
+- [x] Store actions for volume, fades, rotation/flip, track mute/lock, and lock guards
+- [x] Right panel clip properties controls and track header Mute/Lock controls
+- [x] Preview volume/mute/fade gain calculation and rotation/flip canvas transform
+- [x] Export plan and FFmpeg command support for volume, fades, rotation, and flip
+- [ ] Verify mute, volume slider, fade in/out, rotation, flip, and track lock in browser preview and exported MP4 (manual check)
