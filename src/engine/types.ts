@@ -24,6 +24,12 @@ export interface Clip {
   startOnTimeline: number; // seconds
   inPoint: number; // seconds within source
   outPoint: number; // seconds within source, > inPoint
+  volume?: number; // 0..2, default 1
+  fadeInSec?: number; // audio fade in, default 0
+  fadeOutSec?: number; // audio fade out, default 0
+  rotation?: 0 | 90 | 180 | 270; // default 0
+  flipH?: boolean; // default false
+  flipV?: boolean; // default false
 }
 
 export interface Track {
