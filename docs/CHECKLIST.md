@@ -74,8 +74,14 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Store actions (`addTextClip`, `setClipSpeed`, `setTextProps`) and speed-aware split/trim/undo
 - [x] Properties panel speed select and text controls, EditToolbar `Add text` button, and Text 1 clip styling
 - [x] Preview `playbackRate` speed sync and canvas text overlay drawing with fade opacity
-- [x] Export plan `TextSegment` scaling, FFmpeg `drawtext`/`setpts`/`atempo` filters, and worker `/font.ttf` + `txt<N>.txt` loading
+- [x] Export plan `TextSegment` pixel/font scaling, FFmpeg PNG `overlay` + `setpts`/`atempo` filters, and `OffscreenCanvas` text PNG rendering
+- [x] Bundled font registry, `fontLoader`, `setTextFont`, and `PropertiesPanel` Font picker
+- [x] Shared `drawTextLayer` canvas helper for preview and worker PNG export
 - [ ] Add text, edit its text and color, text shows in preview (manual check)
 - [ ] Text shows in exported MP4 at the right time (manual check)
 - [ ] 2x speed clip plays twice as fast in preview and export (manual check)
 - [ ] 0.5x speed clip plays at half speed, with audio pitch kept (manual check)
+- [ ] Bangla text in preview looks correct with Tiro Bangla (manual check)
+- [ ] Bangla text in exported MP4 matches the preview: conjuncts and vowel signs in place (manual check)
+- [ ] Imperial Script text in export matches preview (manual check)
+- [ ] Font picker changes text in preview and export (manual check)
