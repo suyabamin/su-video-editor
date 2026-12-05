@@ -16,6 +16,7 @@
   --cf-clip-video-bg: #dbeafe;
   --cf-clip-image-bg: #ede9fe;
   --cf-clip-audio-bg: #dcfce7;
+  --cf-clip-text-bg: #fef3c7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +38,7 @@
     --cf-clip-video-bg: #1e3a5f;
     --cf-clip-image-bg: #3b285c;
     --cf-clip-audio-bg: #1b4332;
+    --cf-clip-text-bg: #5c4214;
   }
 }
 
@@ -365,6 +367,10 @@ body,
 
 .cf-clip-audio {
   background: var(--cf-clip-audio-bg);
+}
+
+.cf-clip-text {
+  background: var(--cf-clip-text-bg);
 }
 
 .cf-clip-selected {

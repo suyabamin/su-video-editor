@@ -11,6 +11,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function EditToolbar() {
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
   const history = useEditorStore((s) => s.history);
+  const addTextClip = useEditorStore((s) => s.addTextClip);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const deleteSelectedClip = useEditorStore((s) => s.deleteSelectedClip);
   const undo = useEditorStore((s) => s.undo);
@@ -72,6 +73,9 @@ export function EditToolbar() {
 
   return (
     <div className="cf-edit-toolbar">
+      <button type="button" className="cf-btn" aria-label="Add text" onClick={() => addTextClip()}>
+        Add text
+      </button>
       <button
         type="button"
         className="cf-btn"

@@ -1,5 +1,6 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { clipDuration, clipEnd } from '../../engine/clipOps.ts';
+import { withTextDefaults } from '../../engine/clipDefaults.ts';
+import { clipEnd, clipTimelineDuration } from '../../engine/clipOps.ts';
 import { pixelsToSeconds, secondsToPixels } from '../../engine/timeline.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
@@ -104,10 +105,12 @@ export function TrackRow({ track }: TrackRowProps) {
         {track.clipIds.map((clipId) => {
           const clip = clips[clipId];
           if (!clip) return null;
-          const asset = media[clip.mediaId];
-          const label = asset?.name ?? clip.mediaId;
-          const kindClass =
-            asset?.kind === 'audio'
+          const isTextClip = track.kind === 'text' || clip.mediaId === '';
+          const asset = clip.mediaId ? media[clip.mediaId] : undefined;
+          const label = isTextClip ? withTextDefaults(clip).text : (asset?.name ?? clip.mediaId);
+          const kindClass = isTextClip
+            ? 'cf-clip-text'
+            : asset?.kind === 'audio'
               ? 'cf-clip-audio'
               : asset?.kind === 'image'
                 ? 'cf-clip-image'
@@ -115,7 +118,7 @@ export function TrackRow({ track }: TrackRowProps) {
           const isSelected = selectedClipId === clip.id;
 
           let leftPx = secondsToPixels(clip.startOnTimeline, zoom);
-          let widthPx = Math.max(4, secondsToPixels(clipDuration(clip), zoom));
+          let widthPx = Math.max(4, secondsToPixels(clipTimelineDuration(clip), zoom));
 
           if (drag && drag.clipId === clip.id) {
             if (drag.mode === 'move' && Math.abs(drag.deltaPx) >= DRAG_THRESHOLD_PX) {

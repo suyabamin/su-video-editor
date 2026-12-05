@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { EditToolbar } from '../timeline/EditToolbar.tsx';
 import { PropertiesPanel } from './PropertiesPanel.tsx';
 import { TrackControls } from './TrackControls.tsx';
 
@@ -57,6 +58,7 @@ describe('PropertiesPanel and TrackControls', () => {
     });
 
     render(<PropertiesPanel />);
+    expect(screen.getByLabelText('Speed')).toBeDisabled();
     expect(screen.getByLabelText('Volume')).toBeDisabled();
     expect(screen.getByLabelText('Fade in seconds')).toBeDisabled();
     expect(screen.getByLabelText('Fade out seconds')).toBeDisabled();
@@ -127,5 +129,28 @@ describe('PropertiesPanel and TrackControls', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('updates text content in the store on blur and adds a text clip via EditToolbar', () => {
+    render(
+      <>
+        <EditToolbar />
+        <PropertiesPanel />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+
+    const textTrack = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!;
+    expect(textTrack.clipIds).toHaveLength(1);
+    const clipId = textTrack.clipIds[0];
+
+    const textInput = screen.getByLabelText('Text content');
+    fireEvent.change(textInput, { target: { value: 'Hello World' } });
+    // Committed on blur, not on every keystroke.
+    expect(useEditorStore.getState().clips[clipId].text).toBe('Your text');
+
+    fireEvent.blur(textInput);
+    expect(useEditorStore.getState().clips[clipId].text).toBe('Hello World');
   });
 });

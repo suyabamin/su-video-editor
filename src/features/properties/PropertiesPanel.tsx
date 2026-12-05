@@ -1,15 +1,23 @@
 import { useState, type KeyboardEvent } from 'react';
-import { withClipDefaults, type ClipWithDefaults } from '../../engine/clipDefaults.ts';
+import {
+  withClipDefaults,
+  withSpeedDefault,
+  withTextDefaults,
+  type ClipWithDefaults,
+  type TextClipWithDefaults,
+} from '../../engine/clipDefaults.ts';
+import { SPEED_PRESETS } from '../../engine/clipOps.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
 interface ClipPropertiesFormProps {
-  clip: ClipWithDefaults;
+  clip: ClipWithDefaults & { speed: number };
   isImage: boolean;
 }
 
 function ClipPropertiesForm({ clip, isImage }: ClipPropertiesFormProps) {
   const setClipVolume = useEditorStore((s) => s.setClipVolume);
   const setClipFades = useEditorStore((s) => s.setClipFades);
+  const setClipSpeed = useEditorStore((s) => s.setClipSpeed);
   const rotateSelectedClip = useEditorStore((s) => s.rotateSelectedClip);
   const flipSelectedClip = useEditorStore((s) => s.flipSelectedClip);
 
@@ -39,6 +47,25 @@ function ClipPropertiesForm({ clip, isImage }: ClipPropertiesFormProps) {
 
   return (
     <div className="cf-properties">
+      <div className="cf-prop-group">
+        <label className="cf-prop-row">
+          <span>Speed</span>
+          <select
+            className="cf-track-select"
+            aria-label="Speed"
+            disabled={isImage}
+            value={String(clip.speed)}
+            onChange={(e) => setClipSpeed(clip.id, Number(e.target.value))}
+          >
+            {SPEED_PRESETS.map((preset) => (
+              <option key={preset} value={String(preset)}>
+                {preset}x
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
       <div className="cf-prop-group">
         <div className="cf-prop-row">
           <label htmlFor="cf-prop-volume">Volume</label>
@@ -142,9 +169,184 @@ function ClipPropertiesForm({ clip, isImage }: ClipPropertiesFormProps) {
   );
 }
 
+interface TextPropertiesFormProps {
+  clip: TextClipWithDefaults;
+}
+
+function TextPropertiesForm({ clip }: TextPropertiesFormProps) {
+  const setTextProps = useEditorStore((s) => s.setTextProps);
+
+  const [textStr, setTextStr] = useState(clip.text);
+  const [sizePct, setSizePct] = useState(clip.fontSizePct);
+  const [xPct, setXPct] = useState(clip.xPct);
+  const [yPct, setYPct] = useState(clip.yPct);
+  const [fadeInStr, setFadeInStr] = useState(() => String(Number(clip.fadeInSec.toFixed(2))));
+  const [fadeOutStr, setFadeOutStr] = useState(() => String(Number(clip.fadeOutSec.toFixed(2))));
+
+  const commitText = () => {
+    setTextProps(clip.id, { text: textStr });
+  };
+
+  const commitTextKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      commitText();
+    }
+  };
+
+  const commitSize = () => {
+    setTextProps(clip.id, { fontSizePct: sizePct });
+  };
+
+  const commitPosition = () => {
+    setTextProps(clip.id, { xPct, yPct });
+  };
+
+  const commitFades = () => {
+    const parsedIn = Number(fadeInStr);
+    const parsedOut = Number(fadeOutStr);
+    setTextProps(clip.id, {
+      fadeInSec: Number.isFinite(parsedIn) ? parsedIn : 0,
+      fadeOutSec: Number.isFinite(parsedOut) ? parsedOut : 0,
+    });
+  };
+
+  const handleFadeKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      commitFades();
+    }
+  };
+
+  return (
+    <div className="cf-properties">
+      <div className="cf-prop-group">
+        <label className="cf-prop-row">
+          <span>Speed</span>
+          <select className="cf-track-select" aria-label="Speed" disabled value="1">
+            {SPEED_PRESETS.map((preset) => (
+              <option key={preset} value={String(preset)}>
+                {preset}x
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="cf-prop-group">
+        <label className="cf-prop-row">
+          <span>Text</span>
+          <input
+            type="text"
+            aria-label="Text content"
+            value={textStr}
+            onChange={(e) => setTextStr(e.target.value)}
+            onBlur={commitText}
+            onKeyDown={commitTextKeyDown}
+          />
+        </label>
+        <label className="cf-prop-row">
+          <span>Color</span>
+          <input
+            type="color"
+            aria-label="Text color"
+            value={clip.color}
+            onChange={(e) => setTextProps(clip.id, { color: e.target.value })}
+          />
+        </label>
+      </div>
+
+      <div className="cf-prop-group">
+        <div className="cf-prop-row">
+          <label htmlFor="cf-prop-text-size">Size</label>
+          <span>{sizePct}%</span>
+        </div>
+        <input
+          id="cf-prop-text-size"
+          type="range"
+          aria-label="Text size"
+          min={2}
+          max={20}
+          step={1}
+          value={sizePct}
+          onChange={(e) => setSizePct(Number(e.target.value))}
+          onPointerUp={commitSize}
+          onKeyUp={commitSize}
+          onBlur={commitSize}
+        />
+      </div>
+
+      <div className="cf-prop-group">
+        <div className="cf-prop-row">
+          <label htmlFor="cf-prop-text-x">X</label>
+          <span>{xPct}%</span>
+        </div>
+        <input
+          id="cf-prop-text-x"
+          type="range"
+          aria-label="Text X"
+          min={0}
+          max={100}
+          step={1}
+          value={xPct}
+          onChange={(e) => setXPct(Number(e.target.value))}
+          onPointerUp={commitPosition}
+          onKeyUp={commitPosition}
+          onBlur={commitPosition}
+        />
+        <div className="cf-prop-row">
+          <label htmlFor="cf-prop-text-y">Y</label>
+          <span>{yPct}%</span>
+        </div>
+        <input
+          id="cf-prop-text-y"
+          type="range"
+          aria-label="Text Y"
+          min={0}
+          max={100}
+          step={1}
+          value={yPct}
+          onChange={(e) => setYPct(Number(e.target.value))}
+          onPointerUp={commitPosition}
+          onKeyUp={commitPosition}
+          onBlur={commitPosition}
+        />
+      </div>
+
+      <div className="cf-prop-group">
+        <label className="cf-prop-row">
+          <span>Fade in (s)</span>
+          <input
+            type="number"
+            aria-label="Fade in seconds"
+            min={0}
+            step={0.1}
+            value={fadeInStr}
+            onChange={(e) => setFadeInStr(e.target.value)}
+            onBlur={commitFades}
+            onKeyDown={handleFadeKeyDown}
+          />
+        </label>
+        <label className="cf-prop-row">
+          <span>Fade out (s)</span>
+          <input
+            type="number"
+            aria-label="Fade out seconds"
+            min={0}
+            step={0.1}
+            value={fadeOutStr}
+            onChange={(e) => setFadeOutStr(e.target.value)}
+            onBlur={commitFades}
+            onKeyDown={handleFadeKeyDown}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 export function PropertiesPanel() {
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
   const clips = useEditorStore((s) => s.clips);
+  const tracks = useEditorStore((s) => s.tracks);
   const media = useEditorStore((s) => s.media);
 
   const selectedClip = selectedClipId ? clips[selectedClipId] : undefined;
@@ -152,10 +354,22 @@ export function PropertiesPanel() {
     return <p className="cf-muted">Select a clip to edit its properties.</p>;
   }
 
-  const clipWithDefaults = withClipDefaults(selectedClip);
+  const track = tracks.find((t) => t.id === selectedClip.trackId);
+  const isText = track?.kind === 'text' || selectedClip.mediaId === '';
+
+  if (isText) {
+    const textDefaults = withTextDefaults(selectedClip);
+    const textFormKey = `${selectedClip.id}:${textDefaults.text}:${textDefaults.color}:${textDefaults.fontSizePct}:${textDefaults.xPct}:${textDefaults.yPct}:${textDefaults.fadeInSec}:${textDefaults.fadeOutSec}`;
+    return <TextPropertiesForm key={textFormKey} clip={textDefaults} />;
+  }
+
+  const clipWithDefaults = {
+    ...withClipDefaults(selectedClip),
+    speed: withSpeedDefault(selectedClip).speed,
+  };
   const asset = media[selectedClip.mediaId];
   const isImage = asset?.kind === 'image';
-  const formKey = `${selectedClip.id}:${clipWithDefaults.volume}:${clipWithDefaults.fadeInSec}:${clipWithDefaults.fadeOutSec}`;
+  const formKey = `${selectedClip.id}:${clipWithDefaults.speed}:${clipWithDefaults.volume}:${clipWithDefaults.fadeInSec}:${clipWithDefaults.fadeOutSec}`;
 
   return <ClipPropertiesForm key={formKey} clip={clipWithDefaults} isImage={isImage} />;
 }

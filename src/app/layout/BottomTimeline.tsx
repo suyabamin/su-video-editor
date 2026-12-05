@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef } from 'react';
-import { clipDuration } from '../../engine/clipOps.ts';
+import { clipTimelineDuration } from '../../engine/clipOps.ts';
 import { secondsToPixels } from '../../engine/timeline.ts';
 import { EditToolbar } from '../../features/timeline/EditToolbar.tsx';
 import { Playhead } from '../../features/timeline/Playhead.tsx';
@@ -29,7 +29,7 @@ export function BottomTimeline() {
     if (!container || !clip) return;
 
     const clipLeft = TRACK_LABEL_WIDTH_PX + secondsToPixels(clip.startOnTimeline, zoom);
-    const clipRight = clipLeft + secondsToPixels(clipDuration(clip), zoom);
+    const clipRight = clipLeft + secondsToPixels(clipTimelineDuration(clip), zoom);
     const viewLeft = container.scrollLeft;
     const viewRight = viewLeft + container.clientWidth;
 
