@@ -1,5 +1,6 @@
 ﻿import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile } from '@ffmpeg/util';
+import { parseHasAudio } from '../engine/ffmpegLog.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
 
 interface WorkerPostScope {
@@ -12,6 +13,30 @@ const workerScope = self as unknown as WorkerPostScope;
 
 let activeFFmpeg: FFmpeg | null = null;
 let isCancelled = false;
+
+async function probeInputHasAudio(
+  ffmpeg: FFmpeg,
+  inputName: string,
+): Promise<{ hasAudio: boolean; warning?: string }> {
+  const logLines: string[] = [];
+  const handleLog = ({ message }: { type: string; message: string }) => {
+    logLines.push(message);
+  };
+
+  ffmpeg.on('log', handleLog);
+  try {
+    // Running -i without an output inspects streams and returns non-zero by design.
+    await ffmpeg.exec(['-i', inputName]);
+    return { hasAudio: parseHasAudio(logLines) };
+  } catch {
+    return {
+      hasAudio: false,
+      warning: `Could not probe audio stream for ${inputName}; treating as video-only.`,
+    };
+  } finally {
+    ffmpeg.off('log', handleLog);
+  }
+}
 
 async function handleStart(
   args: string[],
@@ -44,6 +69,21 @@ async function handleStart(
       await ffmpeg.writeFile(input.name, bytes);
       createdFiles.push(input.name);
     }
+
+    const audioCapableInputs = new Set<string>();
+    const probeWarnings: string[] = [];
+    for (const input of inputs) {
+      if (isCancelled) return;
+      const probe = await probeInputHasAudio(ffmpeg, input.name);
+      if (probe.hasAudio) {
+        audioCapableInputs.add(input.name);
+      }
+      if (probe.warning) {
+        probeWarnings.push(probe.warning);
+      }
+    }
+    void audioCapableInputs;
+    void probeWarnings;
 
     const exitCode = await ffmpeg.exec(args);
     if (isCancelled) return;
