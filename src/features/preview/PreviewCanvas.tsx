@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { clipEnd, timelineEnd } from '../../engine/clipOps.ts';
+import { withClipDefaults } from '../../engine/clipDefaults.ts';
+import { clipDuration, clipEnd, timelineEnd } from '../../engine/clipOps.ts';
+import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
-import { renderFrame } from '../../engine/renderFrame.ts';
+import { renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { useTimelineClock } from './useTimelineClock.ts';
 
@@ -14,6 +16,14 @@ function seekMediaElement(el: HTMLMediaElement | null, targetTime: number): void
   if (Math.abs(el.currentTime - targetTime) > SYNC_THRESHOLD_SEC) {
     el.currentTime = targetTime;
   }
+}
+
+function applyMediaGain(el: HTMLMediaElement | null, gain: number): void {
+  if (!el) return;
+  // HTMLMediaElement.volume supports [0, 1]; preview clamps gains > 100% to 1 (export allows up to 200%).
+  const clamped = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
+  el.volume = clamped;
+  el.muted = clamped === 0;
 }
 
 function drawCenteredCanvasText(canvas: HTMLCanvasElement | null, text: string): void {
@@ -74,17 +84,22 @@ export function PreviewCanvas() {
     }
   }, [hasClips, previewSource, asset?.id, asset?.kind, asset?.name]);
 
-  // Draw image frame when an image asset or image clip is active or loaded.
+  // Draw image frame when an image asset or image clip is active, loaded, or transformed.
   useEffect(() => {
     if (visualKind !== 'image' || !asset) return;
     const img = imageRef.current;
     const canvas = canvasRef.current;
     if (!img || !canvas) return;
 
+    const defaults = activeClip ? withClipDefaults(activeClip) : null;
+    const transform: FrameTransform | undefined = defaults
+      ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
+      : undefined;
+
     const draw = () => {
       const ctx = canvas.getContext('2d');
       if (!ctx || !img.complete || img.naturalWidth === 0) return;
-      renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT);
+      renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
     };
 
     draw();
@@ -92,9 +107,18 @@ export function PreviewCanvas() {
     return () => {
       img.removeEventListener('load', draw);
     };
-  }, [visualKind, asset, previewSource?.clipId, hasClips]);
+  }, [
+    visualKind,
+    asset,
+    activeClip,
+    activeClip?.rotation,
+    activeClip?.flipH,
+    activeClip?.flipV,
+    previewSource?.clipId,
+    hasClips,
+  ]);
 
-  // Video render loop and playback/playhead synchronization.
+  // Video render loop and playback/playhead/volume synchronization.
   useEffect(() => {
     if (asset?.kind !== 'video') return;
     const video = videoRef.current;
@@ -107,11 +131,35 @@ export function PreviewCanvas() {
     const drawCurrentVideoFrame = () => {
       const ctx = canvas.getContext('2d');
       if (!ctx || video.readyState < 2) return;
-      renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT);
+      const state = useEditorStore.getState();
+      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
+      const defaults = liveClip ? withClipDefaults(liveClip) : null;
+      const transform: FrameTransform | undefined = defaults
+        ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
+        : undefined;
+      renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
+    };
+
+    const updateVideoGain = () => {
+      const state = useEditorStore.getState();
+      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
+      if (!liveClip) {
+        applyMediaGain(video, 1);
+        return;
+      }
+      const liveTrack = state.tracks.find((t) => t.id === liveClip.trackId);
+      if (!liveTrack) {
+        applyMediaGain(video, 1);
+        return;
+      }
+      const localTime = Math.max(0, state.playhead - liveClip.startOnTimeline);
+      const gain = effectiveVolume(liveClip, liveTrack, localTime, clipDuration(liveClip));
+      applyMediaGain(video, gain);
     };
 
     const tick = () => {
       if (!active) return;
+      updateVideoGain();
       drawCurrentVideoFrame();
       if (!video.paused && !video.ended) {
         const state = useEditorStore.getState();
@@ -142,6 +190,7 @@ export function PreviewCanvas() {
     };
 
     const handleLoadedOrSeeked = () => {
+      updateVideoGain();
       drawCurrentVideoFrame();
     };
     const handleEnded = () => {

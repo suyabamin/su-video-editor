@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { resolveAudioSource } from '../../engine/audioMapping.ts';
+import { clipDuration } from '../../engine/clipOps.ts';
+import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
 const AUDIO_SYNC_THRESHOLD_SEC = 0.1;
@@ -12,6 +14,13 @@ function syncAudioTime(el: HTMLAudioElement, sourceTime: number): void {
   if (Math.abs(el.currentTime - sourceTime) > AUDIO_SYNC_THRESHOLD_SEC) {
     el.currentTime = sourceTime;
   }
+}
+
+function applyAudioGain(el: HTMLAudioElement, gain: number): void {
+  // HTMLMediaElement.volume is bounded to [0, 1]; gains above 100% are preview-clamped to 1 (export uses full gain).
+  const clamped = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
+  el.volume = clamped;
+  el.muted = clamped === 0;
 }
 
 function clearAudioElement(el: HTMLAudioElement | null): void {
@@ -34,12 +43,14 @@ export function AudioTrackPlayer() {
 
   const audioSource = resolveAudioSource({ tracks, clips }, playhead);
   const assetUrl = audioSource ? media[audioSource.mediaId]?.url : undefined;
+  const activeClip = audioSource ? clips[audioSource.clipId] : undefined;
+  const activeTrack = activeClip ? tracks.find((t) => t.id === activeClip.trackId) : undefined;
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!audioSource || !assetUrl) {
+    if (!audioSource || !assetUrl || !activeClip || !activeTrack) {
       if (typeof audio.pause === 'function') {
         audio.pause();
       }
@@ -51,6 +62,9 @@ export function AudioTrackPlayer() {
       setAudioSrc(audio, assetUrl);
     }
 
+    const localTime = Math.max(0, playhead - activeClip.startOnTimeline);
+    const gain = effectiveVolume(activeClip, activeTrack, localTime, clipDuration(activeClip));
+    applyAudioGain(audio, gain);
     syncAudioTime(audio, audioSource.sourceTime);
 
     if (isPlaying) {
@@ -60,7 +74,7 @@ export function AudioTrackPlayer() {
     } else if (typeof audio.pause === 'function') {
       audio.pause();
     }
-  }, [audioSource, assetUrl, isPlaying]);
+  }, [audioSource, assetUrl, activeClip, activeTrack, playhead, isPlaying]);
 
   useEffect(() => {
     const audio = audioRef.current;
