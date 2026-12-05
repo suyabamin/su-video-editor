@@ -1,0 +1,103 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useEditorStore } from '../../store/editorStore.ts';
+import { PropertiesPanel } from './PropertiesPanel.tsx';
+import { TrackControls } from './TrackControls.tsx';
+
+describe('PropertiesPanel and TrackControls', () => {
+  beforeEach(() => {
+    useEditorStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().clearAll();
+  });
+
+  it('shows empty state text when no clip is selected', () => {
+    render(<PropertiesPanel />);
+    expect(screen.getByText('Select a clip to edit its properties.')).toBeInTheDocument();
+  });
+
+  it('disables volume and fade controls for image clips while keeping rotate and flip enabled', () => {
+    useEditorStore.setState({
+      media: {
+        img1: {
+          id: 'img1',
+          name: 'still.png',
+          kind: 'image',
+          mimeType: 'image/png',
+          sizeBytes: 512,
+          url: 'blob:img1',
+          durationSec: 0,
+        },
+      },
+      mediaOrder: ['img1'],
+      tracks: [
+        { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+      ],
+      clips: {
+        c1: { id: 'c1', mediaId: 'img1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
+      },
+      selectedClipId: 'c1',
+    });
+
+    render(<PropertiesPanel />);
+    expect(screen.getByLabelText('Volume')).toBeDisabled();
+    expect(screen.getByLabelText('Fade in seconds')).toBeDisabled();
+    expect(screen.getByLabelText('Fade out seconds')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rotate clockwise' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Flip H' })).not.toBeDisabled();
+  });
+
+  it('updates clip rotation in store when rotate button is clicked', () => {
+    useEditorStore.setState({
+      media: {
+        v1: {
+          id: 'v1',
+          name: 'clip.mp4',
+          kind: 'video',
+          mimeType: 'video/mp4',
+          sizeBytes: 1024,
+          url: 'blob:v1',
+          durationSec: 10,
+        },
+      },
+      mediaOrder: ['v1'],
+      tracks: [
+        { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+      ],
+      clips: {
+        c1: { id: 'c1', mediaId: 'v1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 10 },
+      },
+      selectedClipId: 'c1',
+    });
+
+    render(<PropertiesPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate clockwise' }));
+    expect(useEditorStore.getState().clips.c1.rotation).toBe(90);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Flip H' }));
+    expect(useEditorStore.getState().clips.c1.flipH).toBe(true);
+  });
+
+  it('toggles track mute button aria-pressed state', () => {
+    const track = useEditorStore.getState().tracks[0];
+    const { rerender } = render(<TrackControls track={track} />);
+
+    const muteBtn = screen.getByRole('button', { name: `Mute ${track.name}` });
+    expect(muteBtn).toHaveAttribute('aria-pressed', 'false');
+
+    act(() => {
+      fireEvent.click(muteBtn);
+    });
+    const updatedTrack = useEditorStore.getState().tracks[0];
+    rerender(<TrackControls track={updatedTrack} />);
+
+    expect(updatedTrack.muted).toBe(true);
+    expect(screen.getByRole('button', { name: `Mute ${track.name}` })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+});

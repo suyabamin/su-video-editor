@@ -262,13 +262,77 @@ body,
 .cf-track-label {
   width: 120px;
   flex-shrink: 0;
-  padding: 6px 8px;
+  padding: 4px 6px;
   font-size: 0.78rem;
   font-weight: 500;
   color: var(--cf-muted);
   border-right: 1px solid var(--cf-border);
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.cf-track-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-track-controls {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.cf-track-btn {
+  padding: 1px 5px;
+  border: 1px solid var(--cf-border);
+  border-radius: 3px;
+  background: var(--cf-btn-bg);
+  color: var(--cf-text);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.cf-btn-active {
+  border-color: var(--cf-accent);
+  background: var(--cf-selected-bg);
+  font-weight: 600;
+}
+
+.cf-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cf-prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-prop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.cf-prop-row input[type='number'] {
+  width: 76px;
+  padding: 3px 6px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  background: var(--cf-surface);
+  color: var(--cf-text);
+}
+
+.cf-prop-buttons {
+  display: flex;
+  gap: 6px;
 }
 
 .cf-track-lane {

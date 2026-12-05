@@ -3,6 +3,7 @@ import { clipDuration, clipEnd } from '../../engine/clipOps.ts';
 import { pixelsToSeconds, secondsToPixels } from '../../engine/timeline.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { TrackControls } from '../properties/TrackControls.tsx';
 
 const DRAG_THRESHOLD_PX = 4;
 
@@ -95,7 +96,10 @@ export function TrackRow({ track }: TrackRowProps) {
 
   return (
     <div className="cf-track-row" data-track-id={track.id}>
-      <div className="cf-track-label">{track.name}</div>
+      <div className="cf-track-label">
+        <span className="cf-track-name">{track.name}</span>
+        <TrackControls track={track} />
+      </div>
       <div className="cf-track-lane" style={{ width: `${laneWidthPx}px`, minWidth: '100%' }}>
         {track.clipIds.map((clipId) => {
           const clip = clips[clipId];
