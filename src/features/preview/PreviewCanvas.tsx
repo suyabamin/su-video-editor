@@ -40,7 +40,7 @@ export function PreviewCanvas() {
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
 
   const hasClips = Object.keys(clips).length > 0;
-  const previewSource = hasClips ? resolvePreviewSource({ tracks, clips }, playhead) : null;
+  const previewSource = hasClips ? resolvePreviewSource({ tracks, clips, media }, playhead) : null;
   const activeClip = previewSource ? clips[previewSource.clipId] : undefined;
   const asset = hasClips
     ? previewSource
@@ -49,6 +49,7 @@ export function PreviewCanvas() {
     : selectedMediaId
       ? media[selectedMediaId]
       : undefined;
+  const visualKind = previewSource ? previewSource.kind : asset?.kind;
 
   const targetSourceTime = previewSource ? previewSource.sourceTime : playhead;
 
@@ -68,9 +69,9 @@ export function PreviewCanvas() {
     }
   }, [hasClips, previewSource, asset?.id, asset?.kind, asset?.name]);
 
-  // Draw image frame when an image asset is selected or loaded.
+  // Draw image frame when an image asset or image clip is active or loaded.
   useEffect(() => {
-    if (asset?.kind !== 'image') return;
+    if (visualKind !== 'image' || !asset) return;
     const img = imageRef.current;
     const canvas = canvasRef.current;
     if (!img || !canvas) return;
@@ -86,7 +87,7 @@ export function PreviewCanvas() {
     return () => {
       img.removeEventListener('load', draw);
     };
-  }, [asset?.id, asset?.kind, asset?.url]);
+  }, [visualKind, asset, previewSource?.clipId, hasClips]);
 
   // Video render loop and playback/playhead synchronization.
   useEffect(() => {

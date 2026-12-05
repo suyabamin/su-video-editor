@@ -1,12 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePreviewSource } from './previewMapping.ts';
-import type { Clip, Track } from './types.ts';
+import type { Clip, MediaAsset, Track } from './types.ts';
 
 const tracks: Track[] = [
   { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
   { id: 'video-2', kind: 'video', name: 'Video 2', clipIds: ['c2'], muted: false, locked: false },
   { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['c3'], muted: false, locked: false },
 ];
+
+const media: Record<string, MediaAsset> = {
+  'm-video-1': {
+    id: 'm-video-1',
+    name: 'clip1.mp4',
+    kind: 'video',
+    mimeType: 'video/mp4',
+    sizeBytes: 1000,
+    url: 'blob:1',
+    durationSec: 10,
+  },
+  'm-image-2': {
+    id: 'm-image-2',
+    name: 'overlay.png',
+    kind: 'image',
+    mimeType: 'image/png',
+    sizeBytes: 500,
+    url: 'blob:2',
+    durationSec: 0,
+  },
+  'm-audio-1': {
+    id: 'm-audio-1',
+    name: 'bgm.mp3',
+    kind: 'audio',
+    mimeType: 'audio/mpeg',
+    sizeBytes: 800,
+    url: 'blob:3',
+    durationSec: 10,
+  },
+};
 
 const clips: Record<string, Clip> = {
   c1: {
@@ -19,11 +49,11 @@ const clips: Record<string, Clip> = {
   },
   c2: {
     id: 'c2',
-    mediaId: 'm-video-2',
+    mediaId: 'm-image-2',
     trackId: 'video-2',
-    startOnTimeline: 8,
+    startOnTimeline: 4,
     inPoint: 0,
-    outPoint: 4,
+    outPoint: 5,
   },
   c3: {
     id: 'c3',
@@ -36,24 +66,26 @@ const clips: Record<string, Clip> = {
 };
 
 describe('resolvePreviewSource', () => {
-  it('maps playhead to sourceTime on Video 1', () => {
-    expect(resolvePreviewSource({ tracks, clips }, 4.5)).toEqual({
+  it('maps playhead to sourceTime and kind on Video 1 when Video 2 is empty', () => {
+    expect(resolvePreviewSource({ tracks, clips, media }, 2.5)).toEqual({
       clipId: 'c1',
       mediaId: 'm-video-1',
-      sourceTime: 3.5,
+      kind: 'video',
+      sourceTime: 1.5,
     });
   });
 
-  it('falls back to Video 2 when Video 1 has no clip at playhead', () => {
-    expect(resolvePreviewSource({ tracks, clips }, 9.25)).toEqual({
+  it('prefers Video 2 over Video 1 when both overlap and returns image kind', () => {
+    expect(resolvePreviewSource({ tracks, clips, media }, 4.5)).toEqual({
       clipId: 'c2',
-      mediaId: 'm-video-2',
-      sourceTime: 1.25,
+      mediaId: 'm-image-2',
+      kind: 'image',
+      sourceTime: 0.5,
     });
   });
 
   it('returns null when no video clip covers playhead even if audio does', () => {
-    expect(resolvePreviewSource({ tracks, clips }, 0.5)).toBeNull();
-    expect(resolvePreviewSource({ tracks, clips }, 15)).toBeNull();
+    expect(resolvePreviewSource({ tracks, clips, media }, 0.5)).toBeNull();
+    expect(resolvePreviewSource({ tracks, clips, media }, 15)).toBeNull();
   });
 });
