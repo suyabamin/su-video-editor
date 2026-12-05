@@ -65,7 +65,7 @@ describe('withTextDefaults', () => {
     outPoint: 3,
   };
 
-  it('fills default text content, style, position, and fades when omitted', () => {
+  it('fills default text content, style, position, fades, and fontId when omitted', () => {
     expect(withTextDefaults(textBase)).toEqual({
       ...textBase,
       text: 'Your text',
@@ -75,6 +75,7 @@ describe('withTextDefaults', () => {
       yPct: 85,
       fadeInSec: 0,
       fadeOutSec: 0,
+      fontId: 'roboto-regular',
     });
   });
 
@@ -88,6 +89,7 @@ describe('withTextDefaults', () => {
       yPct: 40,
       fadeInSec: 0.3,
       fadeOutSec: 0.5,
+      fontId: 'tiro-bangla-regular',
     };
     expect(withTextDefaults(custom)).toEqual(custom);
   });

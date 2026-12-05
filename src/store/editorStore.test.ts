@@ -548,4 +548,19 @@ describe('useEditorStore media import', () => {
     expect(left.outPoint).toBeCloseTo(4, 6);
     expect(right.inPoint).toBeCloseTo(4, 6);
   });
+
+  it('sets text fontId with undo and rejects unknown fontId', () => {
+    useEditorStore.getState().addTextClip(0);
+    const clipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
+
+    useEditorStore.getState().setTextFont(clipId, 'tiro-bangla-regular');
+    expect(useEditorStore.getState().clips[clipId].fontId).toBe('tiro-bangla-regular');
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].fontId).toBe('roboto-regular');
+
+    useEditorStore.getState().setTextFont(clipId, 'non-existent-font');
+    expect(useEditorStore.getState().editMessages).toEqual(['Unknown font.']);
+    expect(useEditorStore.getState().clips[clipId].fontId).toBe('roboto-regular');
+  });
 });

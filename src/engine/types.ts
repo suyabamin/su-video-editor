@@ -37,6 +37,7 @@ export interface Clip {
   color?: string; // hex like "#ffffff", default "#ffffff"
   xPct?: number; // center x in percent of frame width, default 50
   yPct?: number; // center y in percent of frame height, default 85
+  fontId?: string; // font registry id, default "roboto-regular"
 }
 
 export interface Track {

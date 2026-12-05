@@ -1,5 +1,6 @@
 ﻿import { create } from 'zustand';
 import { withTextDefaults } from '../engine/clipDefaults.ts';
+import { DEFAULT_FONT_ID, FONTS } from '../engine/fonts.ts';
 import {
   clipEnd,
   clipTimelineDuration,
@@ -235,6 +236,7 @@ export interface EditorState {
   addTextClip: (startOnTimeline?: number) => void;
   setClipSpeed: (id: ClipId, speed: number) => void;
   setTextProps: (id: ClipId, patch: TextClipPatch) => void;
+  setTextFont: (id: ClipId, fontId: string) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -836,6 +838,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       yPct: 85,
       fadeInSec: 0.3,
       fadeOutSec: 0.3,
+      fontId: DEFAULT_FONT_ID,
     };
 
     const allClips = Object.values(state.clips);
@@ -986,6 +989,35 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     set({
       clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setTextFont: (id: ClipId, fontId: string) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    if (track?.kind !== 'text' && clip.mediaId !== '') {
+      return;
+    }
+    if (!FONTS.some((f) => f.id === fontId)) {
+      set({ editMessages: ['Unknown font.'], lastAddedClipId: null });
+      return;
+    }
+    if ((clip.fontId ?? DEFAULT_FONT_ID) === fontId) {
+      return;
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: { ...clip, fontId } },
       history: nextHistory,
       lastAddedClipId: null,
       editMessages: [],

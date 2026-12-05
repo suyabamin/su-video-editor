@@ -1,3 +1,4 @@
+import { DEFAULT_FONT_ID } from './fonts.ts';
 import type { Clip } from './types.ts';
 
 export type ClipWithDefaults = Required<
@@ -8,7 +9,7 @@ export type ClipWithDefaults = Required<
 export type ClipWithSpeedDefault = Required<Pick<Clip, 'speed'>> & Clip;
 
 export type TextClipWithDefaults = Required<
-  Pick<Clip, 'text' | 'fontSizePct' | 'color' | 'xPct' | 'yPct' | 'fadeInSec' | 'fadeOutSec'>
+  Pick<Clip, 'text' | 'fontSizePct' | 'color' | 'xPct' | 'yPct' | 'fadeInSec' | 'fadeOutSec' | 'fontId'>
 > &
   Clip;
 
@@ -44,5 +45,6 @@ export function withTextDefaults(c: Clip): TextClipWithDefaults {
     yPct: c.yPct ?? 85,
     fadeInSec: c.fadeInSec ?? 0,
     fadeOutSec: c.fadeOutSec ?? 0,
+    fontId: c.fontId ?? DEFAULT_FONT_ID,
   };
 }
