@@ -1,5 +1,6 @@
-import { withClipDefaults } from './clipDefaults.ts';
-import { clipDuration, clipEnd } from './clipOps.ts';
+import { withClipDefaults, withSpeedDefault, withTextDefaults } from './clipDefaults.ts';
+import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
+import { textBox } from './textOverlay.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from './types.ts';
 
 export type ExportResolution = { width: number; height: number };
@@ -21,6 +22,7 @@ export interface VideoSegment {
   timelineStart: number;
   timelineEnd: number;
   sourceIn: number;
+  speed?: number;
   rotation?: 0 | 90 | 180 | 270;
   flipH?: boolean;
   flipV?: boolean;
@@ -33,10 +35,23 @@ export interface AudioSegment {
   timelineEnd: number;
   sourceIn: number;
   fromVideoClipId?: ClipId;
+  speed?: number;
   volume?: number;
   fadeInSec?: number;
   fadeOutSec?: number;
   clipDuration?: number;
+}
+
+export interface TextSegment {
+  text: string;
+  timelineStart: number;
+  timelineEnd: number;
+  fontPx: number;
+  color: string;
+  x: number;
+  y: number;
+  fadeIn: number;
+  fadeOut: number;
 }
 
 export interface ExportPlan {
@@ -44,6 +59,7 @@ export interface ExportPlan {
   resolution: ExportResolution;
   videoSegments: VideoSegment[];
   audioSegments: AudioSegment[];
+  textSegments?: TextSegment[];
   warnings: string[];
 }
 
@@ -61,20 +77,14 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     return { error: 'Add at least one clip before exporting.' };
   }
 
+  const targetResolution = RESOLUTIONS[input.resolution];
   const videoSegments: VideoSegment[] = [];
   const audioSegments: AudioSegment[] = [];
+  const textSegments: TextSegment[] = [];
   const warnings: string[] = [];
-  let hasTextClips = false;
   let maxDuration = 0;
 
   for (const track of input.tracks) {
-    if (track.kind === 'text') {
-      if (track.clipIds.length > 0) {
-        hasTextClips = true;
-      }
-      continue;
-    }
-
     if (track.muted) {
       continue;
     }
@@ -84,6 +94,32 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       .filter((clip): clip is Clip => clip !== undefined)
       .sort((a, b) => a.startOnTimeline - b.startOnTimeline);
 
+    if (track.kind === 'text') {
+      for (const clip of trackClips) {
+        const start = clip.startOnTimeline;
+        const end = clipEnd(clip);
+        if (end > maxDuration) {
+          maxDuration = end;
+        }
+        const defaults = withTextDefaults(clip);
+        const box = textBox(clip, targetResolution.width, targetResolution.height);
+        const dur = clipTimelineDuration(clip);
+        const faded = setFades(clip, defaults.fadeInSec, defaults.fadeOutSec, dur);
+        textSegments.push({
+          text: defaults.text,
+          timelineStart: start,
+          timelineEnd: end,
+          fontPx: box.fontPx,
+          color: defaults.color,
+          x: box.x,
+          y: box.y,
+          fadeIn: faded.fadeInSec ?? 0,
+          fadeOut: faded.fadeOutSec ?? 0,
+        });
+      }
+      continue;
+    }
+
     for (const clip of trackClips) {
       const asset = input.media[clip.mediaId];
       if (!asset) {
@@ -91,7 +127,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       }
 
       const normalized = withClipDefaults(clip);
-      const dur = clipDuration(clip);
+      const speed = withSpeedDefault(clip).speed;
+      const dur = clipTimelineDuration(clip);
       const start = clip.startOnTimeline;
       const end = clipEnd(clip);
       if (end > maxDuration) {
@@ -106,6 +143,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           timelineStart: start,
           timelineEnd: end,
           sourceIn: asset.kind === 'image' ? 0 : clip.inPoint,
+          speed: asset.kind === 'video' ? speed : 1,
           rotation: normalized.rotation,
           flipH: normalized.flipH,
           flipV: normalized.flipV,
@@ -118,6 +156,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             timelineEnd: end,
             sourceIn: clip.inPoint,
             fromVideoClipId: clip.id,
+            speed,
             volume: normalized.volume,
             fadeInSec: normalized.fadeInSec,
             fadeOutSec: normalized.fadeOutSec,
@@ -131,6 +170,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           timelineStart: start,
           timelineEnd: end,
           sourceIn: clip.inPoint,
+          speed,
           volume: normalized.volume,
           fadeInSec: normalized.fadeInSec,
           fadeOutSec: normalized.fadeOutSec,
@@ -140,19 +180,16 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     }
   }
 
-  if (hasTextClips) {
-    warnings.push('Text clips are not exported yet.');
-  }
-
   if (maxDuration > MAX_EXPORT_SECONDS) {
     warnings.push('Long export: this may take several minutes or run out of memory.');
   }
 
   return {
     duration: maxDuration,
-    resolution: RESOLUTIONS[input.resolution],
+    resolution: targetResolution,
     videoSegments,
     audioSegments,
+    textSegments,
     warnings,
   };
 }

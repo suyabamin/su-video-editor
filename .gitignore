@@ -5,6 +5,7 @@ coverage/
 .env.*
 targets/
 public/ffmpeg/
+public/fonts/
 *.apk
 *.xapk
 *.zip

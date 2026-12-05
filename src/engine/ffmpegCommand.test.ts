@@ -242,4 +242,103 @@ describe('buildFFmpegCommand', () => {
     expect(v2).not.toContain('transpose');
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
+
+  it('adds drawtext once per text segment with txt files, fades, and never inlines user text', () => {
+    const plan: ExportPlan = {
+      duration: 6,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [],
+      audioSegments: [],
+      textSegments: [
+        {
+          text: "Secret: '100%' text",
+          timelineStart: 1,
+          timelineEnd: 4,
+          fontPx: 72,
+          color: '#ff0000',
+          x: 640,
+          y: 360,
+          fadeIn: 0.5,
+          fadeOut: 0.5,
+        },
+        {
+          text: 'Plain static text',
+          timelineStart: 4,
+          timelineEnd: 6,
+          fontPx: 43.2,
+          color: '#ffffff',
+          x: 640,
+          y: 612,
+          fadeIn: 0,
+          fadeOut: 0,
+        },
+      ],
+      warnings: [],
+    };
+
+    const cmd = buildFFmpegCommand(plan);
+    const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
+    const joined = cmd.args.join(' ');
+
+    expect(cmd.textFiles).toEqual([
+      { name: 'txt0.txt', content: "Secret: '100%' text" },
+      { name: 'txt1.txt', content: 'Plain static text' },
+    ]);
+    expect(joined).not.toContain("Secret: '100%' text");
+    expect(joined).not.toContain('Plain static text');
+
+    const drawtextMatches = filterArg.match(/drawtext=/g);
+    expect(drawtextMatches).toHaveLength(2);
+
+    const parts = filterArg.split(';');
+    const dt0 = parts.find((p) => p.includes('textfile=txt0.txt'))!;
+    const dt1 = parts.find((p) => p.includes('textfile=txt1.txt'))!;
+    expect(dt0).toContain("enable='between(t,1,4)'");
+    expect(dt0).toContain('fontcolor=#ff0000');
+    expect(dt0).toContain('alpha=');
+    expect(dt1).toContain("enable='between(t,4,6)'");
+    expect(dt1).not.toContain('alpha=');
+    expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
+  });
+
+  it('applies setpts speed for video and atempo speed for audio while keeping out.mp4 last', () => {
+    const plan: ExportPlan = {
+      duration: 8,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          kind: 'video',
+          timelineStart: 0,
+          timelineEnd: 5,
+          sourceIn: 1,
+          speed: 2,
+        },
+      ],
+      audioSegments: [
+        {
+          mediaId: 'a1',
+          sourceUrl: 'blob:a1',
+          timelineStart: 0,
+          timelineEnd: 8,
+          sourceIn: 0,
+          speed: 0.5,
+          volume: 1,
+          fadeInSec: 1,
+          fadeOutSec: 1,
+          clipDuration: 8,
+        },
+      ],
+      warnings: [],
+    };
+
+    const cmd = buildFFmpegCommand(plan);
+    const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
+    expect(filterArg).toContain('trim=start=1:duration=10,setpts=(PTS-STARTPTS)/2+0/TB');
+    expect(filterArg).toContain(
+      'atrim=start=0:duration=4,asetpts=PTS-STARTPTS,atempo=0.5,volume=1,afade=t=in:st=0:d=1,afade=t=out:st=7:d=1,adelay=0|0',
+    );
+    expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
+  });
 });

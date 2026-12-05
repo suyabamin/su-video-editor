@@ -1,7 +1,11 @@
 ﻿import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
 import type { ExportPlan } from '../engine/exportPlan.ts';
-import { buildFFmpegCommand, type FFmpegInputFile } from '../engine/ffmpegCommand.ts';
+import {
+  buildFFmpegCommand,
+  type FFmpegInputFile,
+  type FFmpegTextFile,
+} from '../engine/ffmpegCommand.ts';
 import { parseHasAudio } from '../engine/ffmpegLog.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
 import { loadCoreUrls } from './loadCore.ts';
@@ -46,6 +50,7 @@ async function handleStart(
   inputs: FFmpegInputFile[],
   outputName: string,
   plan?: ExportPlan,
+  textFiles?: FFmpegTextFile[],
 ): Promise<void> {
   const ffmpeg = new FFmpeg();
   activeFFmpeg = ffmpeg;
@@ -86,7 +91,27 @@ async function handleStart(
       }
     }
 
-    const finalArgs = plan ? buildFFmpegCommand(plan, audioCapableInputs).args : args;
+    const cmdSpec = plan ? buildFFmpegCommand(plan, audioCapableInputs) : null;
+    const finalArgs = cmdSpec ? cmdSpec.args : args;
+    const textFilesToWrite = cmdSpec ? cmdSpec.textFiles : (textFiles ?? []);
+
+    if (textFilesToWrite.length > 0) {
+      const fontResp = await fetch('/fonts/font.ttf');
+      if (!fontResp.ok) {
+        throw new Error(
+          'FFmpeg font file is missing. Run npm run copy-ffmpeg and restart the dev server.',
+        );
+      }
+      const fontBytes = new Uint8Array(await fontResp.arrayBuffer());
+      await ffmpeg.writeFile('/font.ttf', fontBytes);
+      createdFiles.push('/font.ttf');
+
+      const encoder = new TextEncoder();
+      for (const tf of textFilesToWrite) {
+        await ffmpeg.writeFile(tf.name, encoder.encode(tf.content));
+        createdFiles.push(tf.name);
+      }
+    }
 
     ffmpeg.on('progress', ({ progress }) => {
       if (isCancelled) return;
@@ -160,5 +185,11 @@ workerScope.onmessage = (event: MessageEvent<unknown>) => {
     return;
   }
 
-  void handleStart(message.args, message.inputs, message.outputName, message.plan);
+  void handleStart(
+    message.args,
+    message.inputs,
+    message.outputName,
+    message.plan,
+    message.textFiles,
+  );
 };

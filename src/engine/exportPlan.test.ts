@@ -110,6 +110,7 @@ describe('buildExportPlan', () => {
         timelineEnd: 6,
         sourceIn: 2,
         fromVideoClipId: 'c1',
+        speed: 1,
         volume: 1,
         fadeInSec: 0,
         fadeOutSec: 0,
@@ -124,6 +125,7 @@ describe('buildExportPlan', () => {
         timelineStart: 0,
         timelineEnd: 6,
         sourceIn: 2,
+        speed: 1,
         rotation: 0,
         flipH: false,
         flipV: false,
@@ -135,6 +137,7 @@ describe('buildExportPlan', () => {
         timelineStart: 3,
         timelineEnd: 8,
         sourceIn: 0,
+        speed: 1,
         rotation: 0,
         flipH: false,
         flipV: false,
@@ -143,7 +146,7 @@ describe('buildExportPlan', () => {
     expect(result.duration).toBe(8);
   });
 
-  it('warns on long exports over MAX_EXPORT_SECONDS and ignores text clips with a warning', () => {
+  it('warns on long exports over MAX_EXPORT_SECONDS and includes text clips in textSegments', () => {
     const tracks: Track[] = [
       {
         id: 'video-1',
@@ -173,11 +176,12 @@ describe('buildExportPlan', () => {
       },
       t1: {
         id: 't1',
-        mediaId: 'missing',
+        mediaId: '',
         trackId: 'text-1',
         startOnTimeline: 1,
         inPoint: 0,
         outPoint: 4,
+        text: 'Overlay',
       },
     };
 
@@ -186,7 +190,7 @@ describe('buildExportPlan', () => {
     if ('error' in result) return;
 
     expect(result.duration).toBe(MAX_EXPORT_SECONDS + 5);
-    expect(result.warnings).toContain('Text clips are not exported yet.');
+    expect(result.textSegments).toHaveLength(1);
     expect(result.warnings).toContain(
       'Long export: this may take several minutes or run out of memory.',
     );
@@ -259,6 +263,7 @@ describe('buildExportPlan', () => {
         timelineStart: 1,
         timelineEnd: 8,
         sourceIn: 0,
+        speed: 1,
         volume: 1,
         fadeInSec: 0,
         fadeOutSec: 0,
@@ -331,6 +336,7 @@ describe('buildExportPlan', () => {
         timelineEnd: 5,
         sourceIn: 1,
         fromVideoClipId: 'c1',
+        speed: 1,
         volume: 1.5,
         fadeInSec: 0.5,
         fadeOutSec: 1,
@@ -342,11 +348,87 @@ describe('buildExportPlan', () => {
         timelineStart: 2,
         timelineEnd: 10,
         sourceIn: 0,
+        speed: 1,
         volume: 0.6,
         fadeInSec: 1.25,
         fadeOutSec: 0,
         clipDuration: 8,
       },
     ]);
+  });
+
+  it('produces textSegments with scaled pixel size for 720p and 1080p, skips muted text, and applies speed', () => {
+    const tracks: Track[] = [
+      { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['vclip'], muted: false, locked: false },
+      { id: 'text-1', kind: 'text', name: 'Text 1', clipIds: ['tclip'], muted: false, locked: false },
+      { id: 'text-2', kind: 'text', name: 'Text 2', clipIds: ['tmuted'], muted: true, locked: false },
+    ];
+    const clips: Record<string, Clip> = {
+      vclip: {
+        id: 'vclip',
+        mediaId: 'v1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 10,
+        speed: 2,
+      },
+      tclip: {
+        id: 'tclip',
+        mediaId: '',
+        trackId: 'text-1',
+        startOnTimeline: 1,
+        inPoint: 0,
+        outPoint: 4,
+        text: 'Hello: 100%',
+        fontSizePct: 10,
+        color: '#ff0000',
+        xPct: 50,
+        yPct: 50,
+        fadeInSec: 0.5,
+        fadeOutSec: 0.5,
+      },
+      tmuted: {
+        id: 'tmuted',
+        mediaId: '',
+        trackId: 'text-2',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 3,
+        text: 'Hidden',
+      },
+    };
+
+    const plan720 = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
+    expect('error' in plan720).toBe(false);
+    if ('error' in plan720) return;
+
+    expect(plan720.videoSegments[0].speed).toBe(2);
+    expect(plan720.videoSegments[0].timelineEnd).toBe(5);
+    expect(plan720.audioSegments[0].speed).toBe(2);
+    expect(plan720.audioSegments[0].clipDuration).toBe(5);
+    expect(plan720.textSegments).toEqual([
+      {
+        text: 'Hello: 100%',
+        timelineStart: 1,
+        timelineEnd: 5,
+        fontPx: 72,
+        color: '#ff0000',
+        x: 640,
+        y: 360,
+        fadeIn: 0.5,
+        fadeOut: 0.5,
+      },
+    ]);
+
+    const plan1080 = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '1080p' });
+    expect('error' in plan1080).toBe(false);
+    if ('error' in plan1080) return;
+
+    expect(plan1080.textSegments?.[0]).toMatchObject({
+      fontPx: 108,
+      x: 960,
+      y: 540,
+    });
   });
 });

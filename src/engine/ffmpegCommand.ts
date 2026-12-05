@@ -8,9 +8,15 @@ export interface FFmpegInputFile {
   kind?: 'video' | 'image' | 'audio';
 }
 
+export interface FFmpegTextFile {
+  name: string;
+  content: string;
+}
+
 export interface FFmpegCommandSpec {
   args: string[];
   inputs: FFmpegInputFile[];
+  textFiles: FFmpegTextFile[];
   outputName: 'out.mp4';
 }
 
@@ -43,12 +49,24 @@ function buildVideoTransformFilters(seg: VideoSegment): string[] {
   return ops;
 }
 
+function getSafeSpeed(rawSpeed: number | undefined): number {
+  if (rawSpeed === undefined || !Number.isFinite(rawSpeed) || rawSpeed <= 0) {
+    return 1;
+  }
+  return Math.min(2, Math.max(0.5, rawSpeed));
+}
+
 function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[] {
+  const ops: string[] = [];
+  const speed = getSafeSpeed(aseg.speed);
+  if (speed !== 1) {
+    ops.push(`atempo=${formatSeconds(speed)}`);
+  }
   const volume =
     aseg.volume !== undefined && Number.isFinite(aseg.volume)
       ? Math.max(0, Math.min(2, aseg.volume))
       : 1;
-  const ops: string[] = [`volume=${formatSeconds(volume)}`];
+  ops.push(`volume=${formatSeconds(volume)}`);
   const clipDur =
     aseg.clipDuration !== undefined && aseg.clipDuration > 0 ? aseg.clipDuration : segDur;
   const fadeIn = Math.max(0, Math.min(aseg.fadeInSec ?? 0, clipDur));
@@ -61,6 +79,26 @@ function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[
     ops.push(`afade=t=out:st=${formatSeconds(fadeOutStart)}:d=${formatSeconds(fadeOut)}`);
   }
   return ops;
+}
+
+function buildTextAlphaOption(
+  startStr: string,
+  endStr: string,
+  fadeIn: number,
+  fadeOut: number,
+): string {
+  const fIn = formatSeconds(fadeIn);
+  const fOut = formatSeconds(fadeOut);
+  if (fadeIn > 0 && fadeOut > 0) {
+    return `:alpha='if(lt(t-${startStr},${fIn}),(t-${startStr})/${fIn},if(gt(t-${endStr}+${fOut},0),(${endStr}-t)/${fOut},1))'`;
+  }
+  if (fadeIn > 0) {
+    return `:alpha='if(lt(t-${startStr},${fIn}),(t-${startStr})/${fIn},1)'`;
+  }
+  if (fadeOut > 0) {
+    return `:alpha='if(gt(t-${endStr}+${fOut},0),(${endStr}-t)/${fOut},1)'`;
+  }
+  return '';
 }
 
 function findMatchingVideoEntry(
@@ -92,6 +130,7 @@ export function buildFFmpegCommand(
 
   const args: string[] = [];
   const inputs: FFmpegInputFile[] = [];
+  const textFiles: FFmpegTextFile[] = [];
   const filters: string[] = [];
 
   // Input 0: black base canvas at target resolution and frame rate.
@@ -127,15 +166,16 @@ export function buildFFmpegCommand(
     const segDurStr = formatSeconds(segDur);
     const startStr = formatSeconds(seg.timelineStart);
     const endStr = formatSeconds(seg.timelineEnd);
+    const speed = seg.kind === 'video' ? getSafeSpeed(seg.speed) : 1;
+    const sourceDurStr = formatSeconds(segDur * speed);
+    const setptsExpr =
+      speed !== 1
+        ? `setpts=(PTS-STARTPTS)/${formatSeconds(speed)}+${startStr}/TB`
+        : `setpts=PTS-STARTPTS+${startStr}/TB`;
 
     const transformOps = buildVideoTransformFilters(seg);
     const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
-    const videoTail = [
-      `setpts=PTS-STARTPTS+${startStr}/TB`,
-      `fps=${EXPORT_FPS}`,
-      ...transformOps,
-      scalePad,
-    ].join(',');
+    const videoTail = [setptsExpr, `fps=${EXPORT_FPS}`, ...transformOps, scalePad].join(',');
 
     if (seg.kind === 'image') {
       args.push('-loop', '1', '-t', segDurStr, '-i', fileName);
@@ -143,7 +183,7 @@ export function buildFFmpegCommand(
     } else {
       args.push('-i', fileName);
       filters.push(
-        `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${segDurStr},${videoTail}[v${i}]`,
+        `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${sourceDurStr},${videoTail}[v${i}]`,
       );
     }
 
@@ -157,6 +197,27 @@ export function buildFFmpegCommand(
   if (plan.videoSegments.length === 0) {
     filters.push('[0:v]null[vout]');
     currentVideoLabel = 'vout';
+  }
+
+  // Text overlays: burn each TextSegment with drawtext referencing txt<N>.txt in FFmpeg FS.
+  const textSegments = plan.textSegments ?? [];
+  for (let tIdx = 0; tIdx < textSegments.length; tIdx += 1) {
+    const tseg = textSegments[tIdx];
+    const textFileName = `txt${tIdx}.txt`;
+    textFiles.push({ name: textFileName, content: tseg.text });
+
+    const startStr = formatSeconds(tseg.timelineStart);
+    const endStr = formatSeconds(tseg.timelineEnd);
+    const segDur = Math.max(0.01, tseg.timelineEnd - tseg.timelineStart);
+    const fadeIn = Math.max(0, Math.min(tseg.fadeIn, segDur));
+    const fadeOut = Math.max(0, Math.min(tseg.fadeOut, Math.max(0, segDur - fadeIn)));
+    const alphaOption = buildTextAlphaOption(startStr, endStr, fadeIn, fadeOut);
+    const outLabel = `tout${tIdx}`;
+
+    filters.push(
+      `[${currentVideoLabel}]drawtext=fontfile=/font.ttf:textfile=${textFileName}:fontsize=${formatSeconds(tseg.fontPx)}:fontcolor=${tseg.color}:x=${formatSeconds(tseg.x)}-text_w/2:y=${formatSeconds(tseg.y)}-text_h/2${alphaOption}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
+    );
+    currentVideoLabel = outLabel;
   }
 
   // Audio segments: reuse video input for embedded audio or register standalone audio input.
@@ -202,11 +263,13 @@ export function buildFFmpegCommand(
     }
 
     const segDur = Math.max(0.01, aseg.timelineEnd - aseg.timelineStart);
+    const audioSpeed = getSafeSpeed(aseg.speed);
+    const sourceDur = segDur * audioSpeed;
     const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
     const audioOps = buildAudioTransformFilters(aseg, segDur).join(',');
     const label = `a${audioLabels.length}`;
     filters.push(
-      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(segDur)},asetpts=PTS-STARTPTS,${audioOps},adelay=${delayMs}|${delayMs}[${label}]`,
+      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps},adelay=${delayMs}|${delayMs}[${label}]`,
     );
     audioLabels.push(`[${label}]`);
   }
@@ -252,6 +315,7 @@ export function buildFFmpegCommand(
   return {
     args,
     inputs,
+    textFiles,
     outputName,
   };
 }

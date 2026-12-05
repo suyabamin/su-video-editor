@@ -120,6 +120,7 @@ export function startExport(
       type: 'start',
       args: command.args,
       inputs: command.inputs,
+      textFiles: command.textFiles,
       outputName: command.outputName,
       resolution: plan.resolution,
       plan,
