@@ -19,17 +19,24 @@ export type TrackKind = 'video' | 'audio' | 'text';
 
 export interface Clip {
   id: ClipId;
-  mediaId: MediaId; // ignored for text clips in this phase
+  /** Empty string "" for text clips; otherwise references a MediaAsset id. */
+  mediaId: MediaId;
   trackId: TrackId;
   startOnTimeline: number; // seconds
   inPoint: number; // seconds within source
   outPoint: number; // seconds within source, > inPoint
   volume?: number; // 0..2, default 1
-  fadeInSec?: number; // audio fade in, default 0
-  fadeOutSec?: number; // audio fade out, default 0
+  fadeInSec?: number; // audio or text fade in, default 0
+  fadeOutSec?: number; // audio or text fade out, default 0
   rotation?: 0 | 90 | 180 | 270; // default 0
   flipH?: boolean; // default false
   flipV?: boolean; // default false
+  speed?: number; // 0.5 | 1 | 2, default 1 (video and audio only)
+  text?: string; // text clips only
+  fontSizePct?: number; // percent of frame height, default 6
+  color?: string; // hex like "#ffffff", default "#ffffff"
+  xPct?: number; // center x in percent of frame width, default 50
+  yPct?: number; // center y in percent of frame height, default 85
 }
 
 export interface Track {
