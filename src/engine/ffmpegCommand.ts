@@ -31,6 +31,38 @@ function formatSeconds(sec: number): string {
   return Number(safe.toFixed(3)).toString();
 }
 
+function formatSigned(val: number): string {
+  const safe = Number.isFinite(val) ? val : 0;
+  const rounded = Number(safe.toFixed(3));
+  return Object.is(rounded, -0) ? '0' : rounded.toString();
+}
+
+function buildVideoEffectFilters(seg: VideoSegment): string[] {
+  const ops: string[] = [];
+  const brightness = seg.brightness ?? 0;
+  const contrast = seg.contrast ?? 1;
+  const saturation = seg.saturation ?? 1;
+  const exposure = seg.exposure ?? 0;
+  const gamma = 2 ** -exposure;
+  const temperature = seg.temperature ?? 0;
+  const blurPx = seg.blurPx ?? 0;
+
+  if (brightness !== 0 || contrast !== 1 || saturation !== 1 || exposure !== 0) {
+    ops.push(
+      `eq=brightness=${formatSigned(brightness)}:contrast=${formatSigned(contrast)}:saturation=${formatSigned(saturation)}:gamma=${formatSigned(gamma)}`,
+    );
+  }
+  if (temperature !== 0) {
+    const redScale = 1 + 0.2 * temperature;
+    const blueScale = 1 - 0.2 * temperature;
+    ops.push(`colorchannelmixer=rr=${formatSigned(redScale)}:bb=${formatSigned(blueScale)}`);
+  }
+  if (blurPx > 0) {
+    ops.push(`gblur=sigma=${formatSigned(blurPx / 2)}`);
+  }
+  return ops;
+}
+
 function buildVideoTransformFilters(seg: VideoSegment): string[] {
   const ops: string[] = [];
   if (seg.rotation === 90) {
@@ -154,17 +186,42 @@ export function buildFFmpegCommand(
         : `setpts=PTS-STARTPTS+${startStr}/TB`;
 
     const transformOps = buildVideoTransformFilters(seg);
+    const effectOps = buildVideoEffectFilters(seg);
     const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
-    const videoTail = [setptsExpr, `fps=${EXPORT_FPS}`, ...transformOps, scalePad].join(',');
+    const glow = Math.max(0, Math.min(1, seg.glow ?? 0));
+    const fadeTransSec =
+      seg.transitionIn === 'fade' ? Math.max(0, Math.min(seg.transitionInSec ?? 0, segDur)) : 0;
+    const fadeTail =
+      fadeTransSec > 0
+        ? `format=rgba,fade=t=in:st=${startStr}:d=${formatSeconds(fadeTransSec)}:alpha=1`
+        : '';
+
+    const videoTail = [
+      setptsExpr,
+      `fps=${EXPORT_FPS}`,
+      ...transformOps,
+      ...effectOps,
+      scalePad,
+    ].join(',');
+
+    const sourceChain =
+      seg.kind === 'image'
+        ? `[${streamIdx}:v]${videoTail}`
+        : `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${sourceDurStr},${videoTail}`;
 
     if (seg.kind === 'image') {
       args.push('-loop', '1', '-t', segDurStr, '-i', fileName);
-      filters.push(`[${streamIdx}:v]${videoTail}[v${i}]`);
     } else {
       args.push('-i', fileName);
-      filters.push(
-        `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${sourceDurStr},${videoTail}[v${i}]`,
-      );
+    }
+
+    if (glow > 0) {
+      const baseLabel = `gbase${i}`;
+      filters.push(`${sourceChain}[${baseLabel}]`);
+      const glowChain = `[${baseLabel}]split[gb${i}][gs${i}];[gs${i}]gblur=sigma=12[gg${i}];[gb${i}][gg${i}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
+      filters.push(`${glowChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
+    } else {
+      filters.push(`${sourceChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
     }
 
     const outLabel = `vout${i}`;

@@ -346,4 +346,69 @@ describe('buildFFmpegCommand', () => {
     );
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
+
+  it('applies eq, conditional colorchannelmixer, gblur, glow screen blend, and fade transition only for fade kind', () => {
+    const plan: ExportPlan = {
+      duration: 10,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          kind: 'video',
+          timelineStart: 1,
+          timelineEnd: 6,
+          sourceIn: 0,
+          brightness: -0.25,
+          contrast: 1.2,
+          saturation: 1.5,
+          exposure: 1,
+          temperature: 0.5,
+          blurPx: 5,
+          glow: 0.4,
+          transitionIn: 'fade',
+          transitionInSec: 1,
+        },
+        {
+          mediaId: 'img1',
+          sourceUrl: 'blob:img1',
+          kind: 'image',
+          timelineStart: 6,
+          timelineEnd: 10,
+          sourceIn: 0,
+          brightness: 0.1,
+          contrast: 1,
+          saturation: 1,
+          exposure: 0,
+          temperature: 0,
+          blurPx: 0,
+          glow: 0,
+          transitionIn: 'slide',
+          transitionInSec: 1,
+        },
+      ],
+      audioSegments: [],
+      warnings: ['Slide and zoom transitions are preview only for now.'],
+    };
+
+    const cmd = buildFFmpegCommand(plan);
+    const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
+    const joined = cmd.args.join(' ');
+
+    expect(joined).not.toContain('drawtext');
+    expect(filterArg).toContain('eq=brightness=-0.25:contrast=1.2:saturation=1.5:gamma=0.5');
+    expect(filterArg).toContain('colorchannelmixer=rr=1.1:bb=0.9');
+    expect(filterArg).toContain('gblur=sigma=2.5');
+    expect(filterArg).toContain('gblur=sigma=12');
+    expect(filterArg).toContain('blend=all_mode=screen:all_opacity=0.4');
+    expect(filterArg).toContain('fade=t=in:st=1:d=1:alpha=1[v0]');
+
+    // Second segment: temperature 0 omits colorchannelmixer, blur 0 omits gblur, slide omits fade.
+    const v1Part = filterArg.split(';').find((p) => p.startsWith('[2:v]'))!;
+    expect(v1Part).toContain('eq=brightness=0.1:contrast=1:saturation=1:gamma=1');
+    expect(v1Part).not.toContain('colorchannelmixer');
+    expect(v1Part).not.toContain('gblur');
+    expect(v1Part).not.toContain('fade=t=in');
+    expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
+  });
 });

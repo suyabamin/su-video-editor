@@ -1,8 +1,13 @@
-import { withClipDefaults, withSpeedDefault, withTextDefaults } from './clipDefaults.ts';
+import {
+  withClipDefaults,
+  withEffectDefaults,
+  withSpeedDefault,
+  withTextDefaults,
+} from './clipDefaults.ts';
 import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
 import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
-import type { Clip, ClipId, MediaAsset, MediaId, Track } from './types.ts';
+import type { Clip, ClipId, MediaAsset, MediaId, Track, TransitionKind } from './types.ts';
 
 export type ExportResolution = { width: number; height: number };
 
@@ -27,6 +32,15 @@ export interface VideoSegment {
   rotation?: 0 | 90 | 180 | 270;
   flipH?: boolean;
   flipV?: boolean;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  exposure?: number;
+  temperature?: number;
+  blurPx?: number;
+  glow?: number;
+  transitionIn?: TransitionKind;
+  transitionInSec?: number;
 }
 
 export interface AudioSegment {
@@ -85,6 +99,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const audioSegments: AudioSegment[] = [];
   const textSegments: TextSegment[] = [];
   const warnings: string[] = [];
+  let hasPreviewOnlyTransition = false;
   let maxDuration = 0;
 
   for (const track of input.tracks) {
@@ -133,6 +148,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       }
 
       const normalized = withClipDefaults(clip);
+      const effects = withEffectDefaults(clip);
       const speed = withSpeedDefault(clip).speed;
       const dur = clipTimelineDuration(clip);
       const start = clip.startOnTimeline;
@@ -142,6 +158,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       }
 
       if (track.kind === 'video' && (asset.kind === 'video' || asset.kind === 'image')) {
+        if (effects.transitionIn === 'slide' || effects.transitionIn === 'zoom') {
+          hasPreviewOnlyTransition = true;
+        }
+        const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
         videoSegments.push({
           mediaId: asset.id,
           sourceUrl: asset.url,
@@ -153,6 +173,15 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           rotation: normalized.rotation,
           flipH: normalized.flipH,
           flipV: normalized.flipV,
+          brightness: effects.brightness,
+          contrast: effects.contrast,
+          saturation: effects.saturation,
+          exposure: effects.exposure,
+          temperature: effects.temperature,
+          blurPx: effects.blurPx,
+          glow: effects.glow,
+          transitionIn: effects.transitionIn,
+          transitionInSec: safeTransitionSec,
         });
         if (asset.kind === 'video') {
           audioSegments.push({
@@ -184,6 +213,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
         });
       }
     }
+  }
+
+  if (hasPreviewOnlyTransition) {
+    warnings.push('Slide and zoom transitions are preview only for now.');
   }
 
   if (maxDuration > MAX_EXPORT_SECONDS) {

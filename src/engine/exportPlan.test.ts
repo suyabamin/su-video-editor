@@ -129,6 +129,15 @@ describe('buildExportPlan', () => {
         rotation: 0,
         flipH: false,
         flipV: false,
+        brightness: 0,
+        contrast: 1,
+        saturation: 1,
+        exposure: 0,
+        temperature: 0,
+        blurPx: 0,
+        glow: 0,
+        transitionIn: 'none',
+        transitionInSec: 0,
       },
       {
         mediaId: 'img1',
@@ -141,6 +150,15 @@ describe('buildExportPlan', () => {
         rotation: 0,
         flipH: false,
         flipV: false,
+        brightness: 0,
+        contrast: 1,
+        saturation: 1,
+        exposure: 0,
+        temperature: 0,
+        blurPx: 0,
+        glow: 0,
+        transitionIn: 'none',
+        transitionInSec: 0,
       },
     ]);
     expect(result.duration).toBe(8);
@@ -453,6 +471,55 @@ describe('buildExportPlan', () => {
       fontPx: 108,
       x: 960,
       y: 540,
+    });
+  });
+
+  it('adds preview-only warning for slide and zoom transitions and propagates color effects', () => {
+    const tracks: Track[] = [
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: false,
+        locked: false,
+      },
+    ];
+    const clips: Record<string, Clip> = {
+      c1: {
+        id: 'c1',
+        mediaId: 'v1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 6,
+        brightness: -0.2,
+        contrast: 1.4,
+        saturation: 0.9,
+        exposure: 1,
+        temperature: 0.5,
+        blurPx: 6,
+        glow: 0.3,
+        transitionIn: 'slide',
+        transitionInSec: 1,
+      },
+    };
+
+    const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.warnings).toContain('Slide and zoom transitions are preview only for now.');
+    expect(result.videoSegments[0]).toMatchObject({
+      brightness: -0.2,
+      contrast: 1.4,
+      saturation: 0.9,
+      exposure: 1,
+      temperature: 0.5,
+      blurPx: 6,
+      glow: 0.3,
+      transitionIn: 'slide',
+      transitionInSec: 1,
     });
   });
 });
