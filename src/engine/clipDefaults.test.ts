@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { withClipDefaults, withSpeedDefault, withTextDefaults } from './clipDefaults.ts';
+import {
+  withClipDefaults,
+  withEffectDefaults,
+  withSpeedDefault,
+  withTextDefaults,
+} from './clipDefaults.ts';
 import type { Clip } from './types.ts';
 
 describe('withClipDefaults', () => {
@@ -92,5 +97,58 @@ describe('withTextDefaults', () => {
       fontId: 'tiro-bangla-regular',
     };
     expect(withTextDefaults(custom)).toEqual(custom);
+  });
+});
+
+describe('withEffectDefaults', () => {
+  const base: Clip = {
+    id: 'c1',
+    mediaId: 'm1',
+    trackId: 'video-1',
+    startOnTimeline: 0,
+    inPoint: 0,
+    outPoint: 6,
+  };
+
+  it('fills neutral effect and transition defaults when omitted', () => {
+    expect(withEffectDefaults(base)).toEqual({
+      ...base,
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+      exposure: 0,
+      temperature: 0,
+      blurPx: 0,
+      glow: 0,
+      transitionIn: 'none',
+      transitionInSec: 0,
+    });
+  });
+
+  it('clamps out-of-range effect and transition values', () => {
+    expect(
+      withEffectDefaults({
+        ...base,
+        brightness: -5,
+        contrast: 5,
+        saturation: -1,
+        exposure: 4,
+        temperature: -3,
+        blurPx: 40,
+        glow: 2,
+        transitionIn: 'fade',
+        transitionInSec: 9,
+      }),
+    ).toMatchObject({
+      brightness: -1,
+      contrast: 2,
+      saturation: 0,
+      exposure: 1,
+      temperature: -1,
+      blurPx: 20,
+      glow: 1,
+      transitionIn: 'fade',
+      transitionInSec: 2,
+    });
   });
 });

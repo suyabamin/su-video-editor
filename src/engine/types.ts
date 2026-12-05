@@ -16,6 +16,7 @@ export interface MediaAsset {
 export type TrackId = string;
 export type ClipId = string;
 export type TrackKind = 'video' | 'audio' | 'text';
+export type TransitionKind = 'none' | 'fade' | 'slide' | 'zoom';
 
 export interface Clip {
   id: ClipId;
@@ -38,6 +39,15 @@ export interface Clip {
   xPct?: number; // center x in percent of frame width, default 50
   yPct?: number; // center y in percent of frame height, default 85
   fontId?: string; // font registry id, default "roboto-regular"
+  brightness?: number; // -1..1, default 0
+  contrast?: number; // 0..2, default 1
+  saturation?: number; // 0..2, default 1
+  exposure?: number; // -1..1, default 0 (maps to eq gamma in export)
+  temperature?: number; // -1..1, default 0 (warm positive, cool negative)
+  blurPx?: number; // 0..20, default 0
+  glow?: number; // 0..1, default 0
+  transitionIn?: TransitionKind; // default 'none'
+  transitionInSec?: number; // 0..2, default 0
 }
 
 export interface Track {
