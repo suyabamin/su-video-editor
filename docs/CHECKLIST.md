@@ -85,3 +85,15 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Bangla text in exported MP4 matches the preview: conjuncts and vowel signs in place (manual check)
 - [ ] Imperial Script text in export matches preview (manual check)
 - [ ] Font picker changes text in preview and export (manual check)
+
+## Phase 3
+
+- [x] Clip effect/transition fields and pure math (`effects.ts`, `colorMatrixFor`, `computeTransitionState`)
+- [x] Store actions (`setClipEffects`, `setClipTransition`, `resetClipEffects`) and half-clip clamping
+- [x] Properties panel Effects sliders, Transition controls, and Reset button
+- [x] Preview `ctx.filter`, screen glow pass, and transition transforms in `renderFrame`
+- [x] Export `eq`, `colorchannelmixer`, `gblur`, screen `blend` glow, and `fade` transitions
+- [ ] Brightness, contrast, saturation visible in preview (manual check)
+- [ ] Same settings visible in exported MP4 (manual check)
+- [ ] Fade transition plays in preview and export (manual check)
+- [ ] Slide and zoom work in preview only (manual check)
