@@ -72,6 +72,7 @@ describe('resolvePreviewSource', () => {
       mediaId: 'm-video-1',
       kind: 'video',
       sourceTime: 1.5,
+      speed: 1,
     });
   });
 
@@ -81,6 +82,21 @@ describe('resolvePreviewSource', () => {
       mediaId: 'm-image-2',
       kind: 'image',
       sourceTime: 0.5,
+      speed: 1,
+    });
+  });
+
+  it('scales sourceTime and exposes speed for 2x clips', () => {
+    const fastClips: Record<string, Clip> = {
+      ...clips,
+      c1: { ...clips.c1, speed: 2 },
+    };
+    expect(resolvePreviewSource({ tracks, clips: fastClips, media }, 3)).toEqual({
+      clipId: 'c1',
+      mediaId: 'm-video-1',
+      kind: 'video',
+      sourceTime: 3,
+      speed: 2,
     });
   });
 

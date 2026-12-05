@@ -46,6 +46,7 @@ describe('resolveAudioSource', () => {
       clipId: 'a1',
       mediaId: 'm-audio-1',
       sourceTime: 3.5,
+      speed: 1,
     });
   });
 
@@ -73,6 +74,7 @@ describe('resolveAudioSource', () => {
       clipId: 'a2',
       mediaId: 'm-audio-2',
       sourceTime: 4,
+      speed: 1,
     });
   });
 
@@ -124,8 +126,32 @@ describe('resolveAudioSource', () => {
       clipId: 'a2',
       mediaId: 'm-audio-2',
       sourceTime: 0.5,
+      speed: 1,
     });
 
     expect(resolveAudioSource({ tracks, clips }, 2.5)).toBeNull();
+  });
+
+  it('scales sourceTime and exposes speed for 2x audio clips', () => {
+    const tracks: Track[] = [
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['a1'],
+        muted: false,
+        locked: false,
+      },
+    ];
+    const fastClips: Record<string, Clip> = {
+      a1: { ...clips.a1, speed: 2 },
+    };
+
+    expect(resolveAudioSource({ tracks, clips: fastClips }, 3.5)).toEqual({
+      clipId: 'a1',
+      mediaId: 'm-audio-1',
+      sourceTime: 4,
+      speed: 2,
+    });
   });
 });

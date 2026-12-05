@@ -1,10 +1,12 @@
-import { clipAtTime } from './clipOps.ts';
+import { withSpeedDefault } from './clipDefaults.ts';
+import { clipAtTime, sourceTimeAt } from './clipOps.ts';
 import type { Clip, ClipId, MediaId, Track } from './types.ts';
 
 export interface AudioSource {
   clipId: ClipId;
   mediaId: MediaId;
   sourceTime: number;
+  speed: number;
 }
 
 export interface AudioMappingInput {
@@ -23,7 +25,8 @@ export function resolveAudioSource(state: AudioMappingInput, playhead: number): 
       return {
         clipId: clip.id,
         mediaId: clip.mediaId,
-        sourceTime: clip.inPoint + (playhead - clip.startOnTimeline),
+        sourceTime: sourceTimeAt(clip, playhead),
+        speed: withSpeedDefault(clip).speed,
       };
     }
   }

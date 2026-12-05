@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { withClipDefaults } from '../../engine/clipDefaults.ts';
-import { clipDuration, clipEnd, timelineEnd } from '../../engine/clipOps.ts';
+import { withClipDefaults, withSpeedDefault, withTextDefaults } from '../../engine/clipDefaults.ts';
+import { clipEnd, clipTimelineDuration, timelineEnd } from '../../engine/clipOps.ts';
 import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
 import { renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
+import { activeTextClips, textBox, textOpacity } from '../../engine/textOverlay.ts';
+import type { Clip, ClipId, Track } from '../../engine/types.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { useTimelineClock } from './useTimelineClock.ts';
 
@@ -24,6 +26,36 @@ function applyMediaGain(el: HTMLMediaElement | null, gain: number): void {
   const clamped = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
   el.volume = clamped;
   el.muted = clamped === 0;
+}
+
+function applyMediaPlaybackRate(el: HTMLMediaElement | null, rate: number): void {
+  if (!el) return;
+  el.playbackRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+}
+
+function drawTextOverlays(
+  ctx: CanvasRenderingContext2D,
+  clips: Record<ClipId, Clip>,
+  tracks: Track[],
+  playhead: number,
+  width: number,
+  height: number,
+): void {
+  const activeTexts = activeTextClips(clips, tracks, playhead);
+  for (const clip of activeTexts) {
+    const alpha = textOpacity(clip, playhead);
+    if (alpha <= 0) continue;
+    const defaults = withTextDefaults(clip);
+    const box = textBox(clip, width, height);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = defaults.color;
+    ctx.font = `bold ${box.fontPx}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(defaults.text, box.x, box.y);
+    ctx.restore();
+  }
 }
 
 function drawCenteredCanvasText(canvas: HTMLCanvasElement | null, text: string): void {
@@ -73,16 +105,26 @@ export function PreviewCanvas() {
   const imageRef = useRef<HTMLImageElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  // Draw black placeholder when timeline has clips but none at playhead, or for audio.
+  // Draw black placeholder (with any active text overlays) when no video/image is at playhead, or for audio.
   useEffect(() => {
     if (hasClips && !previewSource) {
-      drawCenteredCanvasText(canvasRef.current, 'No clip at playhead');
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      const activeTexts = activeTextClips(clips, tracks, playhead);
+      if (ctx && activeTexts.length > 0) {
+        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        drawTextOverlays(ctx, clips, tracks, playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
+        return;
+      }
+      drawCenteredCanvasText(canvas, 'No clip at playhead');
       return;
     }
     if (asset?.kind === 'audio') {
       drawCenteredCanvasText(canvasRef.current, `Audio: ${asset.name}`);
     }
-  }, [hasClips, previewSource, asset?.id, asset?.kind, asset?.name]);
+  }, [hasClips, previewSource, clips, tracks, playhead, asset?.id, asset?.kind, asset?.name]);
 
   // Draw image frame when an image asset or image clip is active, loaded, or transformed.
   useEffect(() => {
@@ -100,6 +142,8 @@ export function PreviewCanvas() {
       const ctx = canvas.getContext('2d');
       if (!ctx || !img.complete || img.naturalWidth === 0) return;
       renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
+      const state = useEditorStore.getState();
+      drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
     };
 
     draw();
@@ -115,6 +159,9 @@ export function PreviewCanvas() {
     activeClip?.flipH,
     activeClip?.flipV,
     previewSource?.clipId,
+    clips,
+    tracks,
+    playhead,
     hasClips,
   ]);
 
@@ -138,35 +185,44 @@ export function PreviewCanvas() {
         ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
         : undefined;
       renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
+      drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
     };
 
-    const updateVideoGain = () => {
+    const updateVideoGainAndRate = () => {
       const state = useEditorStore.getState();
       const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
       if (!liveClip) {
         applyMediaGain(video, 1);
+        applyMediaPlaybackRate(video, 1);
         return;
       }
+      applyMediaPlaybackRate(video, withSpeedDefault(liveClip).speed);
       const liveTrack = state.tracks.find((t) => t.id === liveClip.trackId);
       if (!liveTrack) {
         applyMediaGain(video, 1);
         return;
       }
       const localTime = Math.max(0, state.playhead - liveClip.startOnTimeline);
-      const gain = effectiveVolume(liveClip, liveTrack, localTime, clipDuration(liveClip));
+      const gain = effectiveVolume(
+        liveClip,
+        liveTrack,
+        localTime,
+        clipTimelineDuration(liveClip),
+      );
       applyMediaGain(video, gain);
     };
 
     const tick = () => {
       if (!active) return;
-      updateVideoGain();
+      updateVideoGainAndRate();
       drawCurrentVideoFrame();
       if (!video.paused && !video.ended) {
         const state = useEditorStore.getState();
         const currentClip = activeClip ? state.clips[activeClip.id] : undefined;
         if (currentClip) {
+          const speed = withSpeedDefault(currentClip).speed;
           const nextPlayhead =
-            currentClip.startOnTimeline + (video.currentTime - currentClip.inPoint);
+            currentClip.startOnTimeline + (video.currentTime - currentClip.inPoint) / speed;
           const endOfClip = clipEnd(currentClip);
           const maxTimeline = timelineEnd(Object.values(state.clips));
           if (video.currentTime >= currentClip.outPoint || nextPlayhead >= endOfClip) {
@@ -190,7 +246,7 @@ export function PreviewCanvas() {
     };
 
     const handleLoadedOrSeeked = () => {
-      updateVideoGain();
+      updateVideoGainAndRate();
       drawCurrentVideoFrame();
     };
     const handleEnded = () => {
@@ -208,6 +264,7 @@ export function PreviewCanvas() {
       video.removeEventListener('loadeddata', handleLoadedOrSeeked);
       video.removeEventListener('seeked', handleLoadedOrSeeked);
       video.removeEventListener('ended', handleEnded);
+      applyMediaPlaybackRate(video, 1);
       if (typeof video.pause === 'function') {
         video.pause();
       }

@@ -1,4 +1,5 @@
-import { clipAtTime } from './clipOps.ts';
+import { withSpeedDefault } from './clipDefaults.ts';
+import { clipAtTime, sourceTimeAt } from './clipOps.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from './types.ts';
 
 export type PreviewVisualKind = 'video' | 'image';
@@ -8,6 +9,7 @@ export interface PreviewSource {
   mediaId: MediaId;
   kind: PreviewVisualKind;
   sourceTime: number;
+  speed: number;
 }
 
 export interface PreviewMappingInput {
@@ -34,7 +36,8 @@ export function resolvePreviewSource(
       clipId: clip.id,
       mediaId: clip.mediaId,
       kind: asset.kind,
-      sourceTime: clip.inPoint + (playhead - clip.startOnTimeline),
+      sourceTime: sourceTimeAt(clip, playhead),
+      speed: withSpeedDefault(clip).speed,
     };
   }
 

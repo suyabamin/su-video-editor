@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { resolveAudioSource } from '../../engine/audioMapping.ts';
-import { clipDuration } from '../../engine/clipOps.ts';
+import { clipTimelineDuration } from '../../engine/clipOps.ts';
 import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
@@ -21,6 +21,10 @@ function applyAudioGain(el: HTMLAudioElement, gain: number): void {
   const clamped = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
   el.volume = clamped;
   el.muted = clamped === 0;
+}
+
+function applyAudioSpeed(el: HTMLAudioElement, rate: number): void {
+  el.playbackRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
 }
 
 function clearAudioElement(el: HTMLAudioElement | null): void {
@@ -51,6 +55,7 @@ export function AudioTrackPlayer() {
     if (!audio) return;
 
     if (!audioSource || !assetUrl || !activeClip || !activeTrack) {
+      applyAudioSpeed(audio, 1);
       if (typeof audio.pause === 'function') {
         audio.pause();
       }
@@ -63,8 +68,14 @@ export function AudioTrackPlayer() {
     }
 
     const localTime = Math.max(0, playhead - activeClip.startOnTimeline);
-    const gain = effectiveVolume(activeClip, activeTrack, localTime, clipDuration(activeClip));
+    const gain = effectiveVolume(
+      activeClip,
+      activeTrack,
+      localTime,
+      clipTimelineDuration(activeClip),
+    );
     applyAudioGain(audio, gain);
+    applyAudioSpeed(audio, audioSource.speed);
     syncAudioTime(audio, audioSource.sourceTime);
 
     if (isPlaying) {
