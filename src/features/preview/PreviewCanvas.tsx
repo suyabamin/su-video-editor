@@ -1,11 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { withClipDefaults, withSpeedDefault, withTextDefaults } from '../../engine/clipDefaults.ts';
 import { clipEnd, clipTimelineDuration, timelineEnd } from '../../engine/clipOps.ts';
+import { fontById } from '../../engine/fonts.ts';
 import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
 import { renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
+import { drawTextLayer } from '../../engine/textLayer.ts';
 import { activeTextClips, textBox, textOpacity } from '../../engine/textOverlay.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
+import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { useTimelineClock } from './useTimelineClock.ts';
 
@@ -46,14 +49,19 @@ function drawTextOverlays(
     const alpha = textOpacity(clip, playhead);
     if (alpha <= 0) continue;
     const defaults = withTextDefaults(clip);
+    const entry = fontById(defaults.fontId);
+    const family = isFontLoaded(entry.id) ? entry.family : 'sans-serif';
     const box = textBox(clip, width, height);
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = defaults.color;
-    ctx.font = `bold ${box.fontPx}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(defaults.text, box.x, box.y);
+    drawTextLayer(ctx, {
+      text: defaults.text,
+      family,
+      fontPx: box.fontPx,
+      color: defaults.color,
+      x: box.x,
+      y: box.y,
+    });
     ctx.restore();
   }
 }
@@ -100,10 +108,31 @@ export function PreviewCanvas() {
   const isVideoDrivingClock = visualKind === 'video' && asset !== undefined;
   useTimelineClock(isVideoDrivingClock);
 
+  const [fontTick, setFontTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+
+  // Ensure fonts for active text clips are loaded before drawing; redraw when loading finishes.
+  useEffect(() => {
+    const activeTexts = activeTextClips(clips, tracks, playhead);
+    let cancelled = false;
+    for (const clip of activeTexts) {
+      const entry = fontById(withTextDefaults(clip).fontId);
+      if (isFontLoaded(entry.id)) continue;
+      void loadFont(entry)
+        .then(() => {
+          if (!cancelled) {
+            setFontTick((n) => n + 1);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [clips, tracks, playhead]);
 
   // Draw black placeholder (with any active text overlays) when no video/image is at playhead, or for audio.
   useEffect(() => {
@@ -124,7 +153,17 @@ export function PreviewCanvas() {
     if (asset?.kind === 'audio') {
       drawCenteredCanvasText(canvasRef.current, `Audio: ${asset.name}`);
     }
-  }, [hasClips, previewSource, clips, tracks, playhead, asset?.id, asset?.kind, asset?.name]);
+  }, [
+    hasClips,
+    previewSource,
+    clips,
+    tracks,
+    playhead,
+    fontTick,
+    asset?.id,
+    asset?.kind,
+    asset?.name,
+  ]);
 
   // Draw image frame when an image asset or image clip is active, loaded, or transformed.
   useEffect(() => {
@@ -162,6 +201,7 @@ export function PreviewCanvas() {
     clips,
     tracks,
     playhead,
+    fontTick,
     hasClips,
   ]);
 
