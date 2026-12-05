@@ -1,7 +1,7 @@
 /**
- * Copies the single-thread ESM FFmpeg core files from @ffmpeg/core@0.12.9 into public/ffmpeg/
- * and the open-licensed TTF font + license from dejavu-fonts-ttf into public/fonts/
- * so Vite serves them from the same origin under COEP without checking binaries into git.
+ * Copies the single-thread ESM FFmpeg core files from @ffmpeg/core@0.12.9
+ * (node_modules/@ffmpeg/core/dist/esm/) into public/ffmpeg/ so Vite serves them
+ * from the same origin under COEP without checking the 30+ MB WASM binary into git.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,22 +28,3 @@ for (const fileName of files) {
 }
 
 console.log(`Copied ${files.join(', ')} to ${path.relative(rootDir, targetDir)}`);
-
-const fontPackageDir = path.join(rootDir, 'node_modules', 'dejavu-fonts-ttf');
-const fontSrc = path.join(fontPackageDir, 'ttf', 'DejaVuSans-Bold.ttf');
-const licenseSrc = path.join(fontPackageDir, 'LICENSE');
-const fontTargetDir = path.join(rootDir, 'public', 'fonts');
-
-for (const srcPath of [fontSrc, licenseSrc]) {
-  if (!fs.existsSync(srcPath)) {
-    console.error(`Missing font asset: ${srcPath}`);
-    console.error('Run "npm install" to restore dejavu-fonts-ttf before copying.');
-    process.exit(1);
-  }
-}
-
-fs.mkdirSync(fontTargetDir, { recursive: true });
-fs.copyFileSync(fontSrc, path.join(fontTargetDir, 'font.ttf'));
-fs.copyFileSync(licenseSrc, path.join(fontTargetDir, 'LICENSE'));
-
-console.log(`Copied font.ttf, LICENSE to ${path.relative(rootDir, fontTargetDir)}`);
