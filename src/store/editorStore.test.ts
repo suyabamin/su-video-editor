@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clipTimelineDuration } from '../engine/clipOps.ts';
 import { activeBlobUrlCount, revokeAllBlobUrls } from '../lib/blobUrls.ts';
 import { mediaMetadataLoader, useEditorStore } from './editorStore.ts';
 
@@ -430,5 +431,121 @@ describe('useEditorStore media import', () => {
     useEditorStore.getState().trimClip(clipId, 'right', 5);
     expect(useEditorStore.getState().clips[clipId].outPoint).toBe(10);
     expect(useEditorStore.getState().editMessages).toEqual(['Video 1 is locked.']);
+  });
+
+  it('adds a 3 s text clip on Text 1 and supports undo', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 10 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const videoId = useEditorStore.getState().mediaOrder[0];
+    useEditorStore.getState().addClipToTrack(videoId, 'video-1', 0);
+
+    useEditorStore.getState().setPlayhead(2);
+    useEditorStore.getState().addTextClip();
+
+    const textTrack = useEditorStore.getState().tracks.find((t) => t.id === 'text-1');
+    expect(textTrack?.clipIds).toHaveLength(1);
+    const clipId = textTrack!.clipIds[0];
+    const textClip = useEditorStore.getState().clips[clipId];
+
+    expect(textClip).toMatchObject({
+      mediaId: '',
+      trackId: 'text-1',
+      startOnTimeline: 2,
+      inPoint: 0,
+      outPoint: 3,
+      text: 'Your text',
+      fontSizePct: 6,
+      color: '#ffffff',
+      xPct: 50,
+      yPct: 85,
+      fadeInSec: 0.3,
+      fadeOutSec: 0.3,
+    });
+    expect(clipTimelineDuration(textClip)).toBe(3);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().tracks.find((t) => t.id === 'text-1')?.clipIds).toHaveLength(
+      0,
+    );
+    expect(useEditorStore.getState().clips[clipId]).toBeUndefined();
+  });
+
+  it('halves the timeline length of a 10 s clip at 2x speed and rejects speed on image/text clips', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 10 });
+    await useEditorStore
+      .getState()
+      .importFiles([
+        new File(['v'], 'clip.mp4', { type: 'video/mp4' }),
+        new File(['img'], 'pic.png', { type: 'image/png' }),
+      ]);
+    const [videoId, imageId] = useEditorStore.getState().mediaOrder;
+
+    useEditorStore.getState().addClipToTrack(videoId, 'video-1', 0);
+    useEditorStore.getState().addClipToTrack(imageId, 'video-2', 0);
+    const allClips = Object.values(useEditorStore.getState().clips);
+    const videoClip = allClips.find((c) => c.mediaId === videoId)!;
+    const imageClip = allClips.find((c) => c.mediaId === imageId)!;
+
+    expect(clipTimelineDuration(videoClip)).toBe(10);
+    useEditorStore.getState().setClipSpeed(videoClip.id, 2);
+
+    const updatedVideo = useEditorStore.getState().clips[videoClip.id];
+    expect(updatedVideo.speed).toBe(2);
+    expect(clipTimelineDuration(updatedVideo)).toBe(5);
+
+    useEditorStore.getState().setClipSpeed(imageClip.id, 2);
+    expect(useEditorStore.getState().clips[imageClip.id].speed).toBeUndefined();
+    expect(useEditorStore.getState().editMessages[0]).toContain('video and audio');
+  });
+
+  it('clamps text fontSizePct and position, replaces empty text, and rejects invalid color', () => {
+    useEditorStore.getState().addTextClip(0);
+    const clipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
+
+    useEditorStore.getState().setTextProps(clipId, {
+      text: '   ',
+      fontSizePct: 99,
+      xPct: -10,
+      yPct: 150,
+    });
+    const updated = useEditorStore.getState().clips[clipId];
+    expect(updated.text).toBe('Text');
+    expect(updated.fontSizePct).toBe(20);
+    expect(updated.xPct).toBe(0);
+    expect(updated.yPct).toBe(100);
+
+    useEditorStore.getState().setTextProps(clipId, { color: 'red' });
+    expect(useEditorStore.getState().clips[clipId].color).toBe('#ffffff');
+    expect(useEditorStore.getState().editMessages[0]).toContain('hex');
+  });
+
+  it('splits a 2x speed clip so both halves match the original timeline length', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 10 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const videoId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(videoId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+    useEditorStore.getState().setClipSpeed(clipId, 2);
+    expect(clipTimelineDuration(useEditorStore.getState().clips[clipId])).toBe(5);
+
+    useEditorStore.getState().selectClip(clipId);
+    useEditorStore.getState().setPlayhead(2);
+    useEditorStore.getState().splitClipAtPlayhead();
+
+    const track = useEditorStore.getState().tracks.find((t) => t.id === 'video-1')!;
+    expect(track.clipIds).toHaveLength(2);
+    const left = useEditorStore.getState().clips[track.clipIds[0]];
+    const right = useEditorStore.getState().clips[track.clipIds[1]];
+
+    expect(clipTimelineDuration(left)).toBeCloseTo(2, 6);
+    expect(clipTimelineDuration(right)).toBeCloseTo(3, 6);
+    expect(clipTimelineDuration(left) + clipTimelineDuration(right)).toBeCloseTo(5, 6);
+    expect(left.outPoint).toBeCloseTo(4, 6);
+    expect(right.inPoint).toBeCloseTo(4, 6);
   });
 });

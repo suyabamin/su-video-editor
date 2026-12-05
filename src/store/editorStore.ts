@@ -1,12 +1,14 @@
 ﻿import { create } from 'zustand';
+import { withTextDefaults } from '../engine/clipDefaults.ts';
 import {
-  clipDuration,
   clipEnd,
+  clipTimelineDuration,
   findOverlap,
   MIN_CLIP_SEC,
   moveClip,
   rotateClip,
   setFades,
+  setSpeed,
   setVolume,
   splitAt,
   timelineEnd,
@@ -42,6 +44,16 @@ export interface MediaMetadata {
 export interface TimelineSnapshot {
   tracks: Track[];
   clips: Record<ClipId, Clip>;
+}
+
+export interface TextClipPatch {
+  text?: string;
+  fontSizePct?: number;
+  color?: string;
+  xPct?: number;
+  yPct?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
 }
 
 const DEFAULT_IMAGE_DURATION_SEC = 10;
@@ -220,6 +232,9 @@ export interface EditorState {
   flipSelectedClip: (axis: 'h' | 'v') => void;
   setTrackMuted: (trackId: TrackId, muted: boolean) => void;
   setTrackLocked: (trackId: TrackId, locked: boolean) => void;
+  addTextClip: (startOnTimeline?: number) => void;
+  setClipSpeed: (id: ClipId, speed: number) => void;
+  setTextProps: (id: ClipId, patch: TextClipPatch) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -724,7 +739,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const clip = state.clips[id];
     if (!clip) return;
-    const updated = setFades(clip, fadeIn, fadeOut, clipDuration(clip));
+    const updated = setFades(clip, fadeIn, fadeOut, clipTimelineDuration(clip));
     if (
       (clip.fadeInSec ?? 0) === updated.fadeInSec &&
       (clip.fadeOutSec ?? 0) === updated.fadeOutSec
@@ -790,6 +805,193 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, locked } : t)),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  addTextClip: (startOnTimeline?: number) => {
+    const state = get();
+    const track =
+      state.tracks.find((t) => t.id === 'text-1') ?? state.tracks.find((t) => t.kind === 'text');
+    if (!track) return;
+    if (track.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    const start = Math.max(0, startOnTimeline ?? state.playhead);
+    let candidate: Clip = {
+      id: crypto.randomUUID(),
+      mediaId: '',
+      trackId: track.id,
+      startOnTimeline: start,
+      inPoint: 0,
+      outPoint: 3,
+      text: 'Your text',
+      fontSizePct: 6,
+      color: '#ffffff',
+      xPct: 50,
+      yPct: 85,
+      fadeInSec: 0.3,
+      fadeOutSec: 0.3,
+    };
+
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, candidate);
+    let lastOverlap = overlap;
+    while (overlap) {
+      lastOverlap = overlap;
+      candidate = moveClip(candidate, clipEnd(overlap));
+      overlap = findOverlap(allClips, candidate);
+    }
+
+    const placementMessages = lastOverlap
+      ? [
+          `Text clip was placed after ${lastOverlap.text ?? 'existing clip'} on ${track.name}.`,
+        ]
+      : [];
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [candidate.id]: candidate };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === track.id
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, candidate.id], nextClips) }
+        : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: candidate.id,
+      lastAddedClipId: null,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      editMessages: placementMessages,
+    });
+  },
+
+  setClipSpeed: (id: ClipId, speed: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    const asset = clip.mediaId ? state.media[clip.mediaId] : undefined;
+    if (track?.kind === 'text' || clip.mediaId === '' || asset?.kind === 'image') {
+      set({
+        editMessages: ['Speed is only supported for video and audio clips.'],
+        lastAddedClipId: null,
+      });
+      return;
+    }
+
+    const updated = setSpeed(clip, speed);
+    if ((clip.speed ?? 1) === updated.speed) {
+      return;
+    }
+
+    const overlap = findOverlap(Object.values(state.clips), updated, id);
+    if (overlap) {
+      set({
+        editMessages: ['Changing speed cannot overlap another clip on the same track.'],
+        lastAddedClipId: null,
+      });
+      return;
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [id]: updated };
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      clips: nextClips,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setTextProps: (id: ClipId, patch: TextClipPatch) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    if (track?.kind !== 'text' && clip.mediaId !== '') {
+      return;
+    }
+
+    if (patch.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(patch.color)) {
+      set({
+        editMessages: ['Text color must be a valid hex color like #ffffff.'],
+        lastAddedClipId: null,
+      });
+      return;
+    }
+
+    const base = withTextDefaults(clip);
+    const nextText =
+      patch.text !== undefined
+        ? patch.text.trim().length === 0
+          ? 'Text'
+          : patch.text
+        : base.text;
+    const nextFontSizePct =
+      patch.fontSizePct !== undefined ? clamp(patch.fontSizePct, 2, 20) : base.fontSizePct;
+    const nextColor = patch.color !== undefined ? patch.color : base.color;
+    const nextXPct = patch.xPct !== undefined ? clamp(patch.xPct, 0, 100) : base.xPct;
+    const nextYPct = patch.yPct !== undefined ? clamp(patch.yPct, 0, 100) : base.yPct;
+
+    const rawFadeIn = patch.fadeInSec !== undefined ? patch.fadeInSec : base.fadeInSec;
+    const rawFadeOut = patch.fadeOutSec !== undefined ? patch.fadeOutSec : base.fadeOutSec;
+    const faded = setFades(clip, rawFadeIn, rawFadeOut, clipTimelineDuration(clip));
+
+    const updated: Clip = {
+      ...clip,
+      text: nextText,
+      fontSizePct: nextFontSizePct,
+      color: nextColor,
+      xPct: nextXPct,
+      yPct: nextYPct,
+      fadeInSec: faded.fadeInSec,
+      fadeOutSec: faded.fadeOutSec,
+    };
+
+    if (
+      clip.text === updated.text &&
+      clip.fontSizePct === updated.fontSizePct &&
+      clip.color === updated.color &&
+      clip.xPct === updated.xPct &&
+      clip.yPct === updated.yPct &&
+      (clip.fadeInSec ?? 0) === updated.fadeInSec &&
+      (clip.fadeOutSec ?? 0) === updated.fadeOutSec
+    ) {
+      return;
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
       history: nextHistory,
       lastAddedClipId: null,
       editMessages: [],
