@@ -5,11 +5,13 @@ import { buildFFmpegCommand, type FFmpegInputFile } from '../engine/ffmpegComman
 import { parseHasAudio } from '../engine/ffmpegLog.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
 import { loadCoreUrls } from './loadCore.ts';
+import { writeTextOverlayPngs, type FontSetLike } from './textOverlayPngs.ts';
 
 interface WorkerPostScope {
   postMessage: (message: ExportWorkerOutMessage, transfer?: Transferable[]) => void;
   close: () => void;
   onmessage: ((event: MessageEvent<unknown>) => void) | null;
+  fonts?: FontSetLike;
 }
 
 const workerScope = self as unknown as WorkerPostScope;
@@ -86,7 +88,23 @@ async function handleStart(
       }
     }
 
-    const finalArgs = plan ? buildFFmpegCommand(plan, audioCapableInputs).args : args;
+    const cmdSpec = plan ? buildFFmpegCommand(plan, audioCapableInputs) : null;
+    const finalArgs = cmdSpec ? cmdSpec.args : args;
+
+    if (plan?.textSegments && plan.textSegments.length > 0 && cmdSpec) {
+      const writtenPngs = await writeTextOverlayPngs(
+        plan.textSegments,
+        cmdSpec.textPngs,
+        plan.resolution,
+        (fileName, data) => ffmpeg.writeFile(fileName, data),
+        {
+          fontSet: workerScope.fonts,
+          isCancelled: () => isCancelled,
+        },
+      );
+      createdFiles.push(...writtenPngs);
+      if (isCancelled) return;
+    }
 
     ffmpeg.on('progress', ({ progress }) => {
       if (isCancelled) return;
