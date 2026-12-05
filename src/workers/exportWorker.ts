@@ -1,5 +1,7 @@
 ﻿import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile } from '@ffmpeg/util';
+import type { ExportPlan } from '../engine/exportPlan.ts';
+import { buildFFmpegCommand, type FFmpegInputFile } from '../engine/ffmpegCommand.ts';
 import { parseHasAudio } from '../engine/ffmpegLog.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
 
@@ -40,20 +42,15 @@ async function probeInputHasAudio(
 
 async function handleStart(
   args: string[],
-  inputs: { name: string; sourceUrl: string }[],
+  inputs: FFmpegInputFile[],
   outputName: string,
+  plan?: ExportPlan,
 ): Promise<void> {
   const ffmpeg = new FFmpeg();
   activeFFmpeg = ffmpeg;
   isCancelled = false;
 
   const createdFiles: string[] = [];
-
-  ffmpeg.on('progress', ({ progress }) => {
-    if (isCancelled) return;
-    const percent = Math.min(100, Math.max(0, Math.round(progress * 100)));
-    workerScope.postMessage({ type: 'progress', percent });
-  });
 
   try {
     await ffmpeg.load({
@@ -74,18 +71,30 @@ async function handleStart(
     const probeWarnings: string[] = [];
     for (const input of inputs) {
       if (isCancelled) return;
+      if (input.kind === 'image') {
+        continue;
+      }
       const probe = await probeInputHasAudio(ffmpeg, input.name);
       if (probe.hasAudio) {
         audioCapableInputs.add(input.name);
-      }
-      if (probe.warning) {
+      } else if (input.kind === 'audio') {
+        probeWarnings.push(
+          probe.warning ?? `Audio input ${input.name} had no playable audio stream and was skipped.`,
+        );
+      } else if (probe.warning) {
         probeWarnings.push(probe.warning);
       }
     }
-    void audioCapableInputs;
-    void probeWarnings;
 
-    const exitCode = await ffmpeg.exec(args);
+    const finalArgs = plan ? buildFFmpegCommand(plan, audioCapableInputs).args : args;
+
+    ffmpeg.on('progress', ({ progress }) => {
+      if (isCancelled) return;
+      const percent = Math.min(100, Math.max(0, Math.round(progress * 100)));
+      workerScope.postMessage({ type: 'progress', percent });
+    });
+
+    const exitCode = await ffmpeg.exec(finalArgs);
     if (isCancelled) return;
 
     if (exitCode !== 0) {
@@ -100,7 +109,14 @@ async function handleStart(
     }
 
     const outputBytes = new Uint8Array(rawOutput);
-    workerScope.postMessage({ type: 'done', data: outputBytes }, [outputBytes.buffer]);
+    workerScope.postMessage(
+      {
+        type: 'done',
+        data: outputBytes,
+        warnings: probeWarnings.length > 0 ? probeWarnings : undefined,
+      },
+      [outputBytes.buffer],
+    );
   } catch (err) {
     if (!isCancelled) {
       const message = err instanceof Error ? err.message : 'Export failed.';
@@ -144,5 +160,5 @@ workerScope.onmessage = (event: MessageEvent<unknown>) => {
     return;
   }
 
-  void handleStart(message.args, message.inputs, message.outputName);
+  void handleStart(message.args, message.inputs, message.outputName, message.plan);
 };

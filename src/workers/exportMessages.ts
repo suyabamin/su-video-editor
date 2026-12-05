@@ -1,4 +1,4 @@
-import type { ExportResolution } from '../engine/exportPlan.ts';
+import type { ExportPlan, ExportResolution } from '../engine/exportPlan.ts';
 import type { FFmpegInputFile } from '../engine/ffmpegCommand.ts';
 
 export type ExportWorkerInMessage =
@@ -8,6 +8,7 @@ export type ExportWorkerInMessage =
       inputs: FFmpegInputFile[];
       outputName: string;
       resolution: ExportResolution;
+      plan?: ExportPlan;
     }
   | {
       type: 'cancel';
@@ -15,12 +16,16 @@ export type ExportWorkerInMessage =
 
 export type ExportWorkerOutMessage =
   | { type: 'progress'; percent: number }
-  | { type: 'done'; data: Uint8Array }
+  | { type: 'done'; data: Uint8Array; warnings?: string[] }
   | { type: 'error'; message: string }
   | { type: 'cancelled' };
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 export function isExportWorkerInMessage(value: unknown): value is ExportWorkerInMessage {
@@ -52,7 +57,10 @@ export function isExportWorkerOutMessage(value: unknown): value is ExportWorkerO
     case 'progress':
       return typeof value.percent === 'number' && Number.isFinite(value.percent);
     case 'done':
-      return value.data instanceof Uint8Array;
+      return (
+        value.data instanceof Uint8Array &&
+        (value.warnings === undefined || isStringArray(value.warnings))
+      );
     case 'error':
       return typeof value.message === 'string';
     case 'cancelled':

@@ -64,10 +64,17 @@ describe('exportController', () => {
 
     worker.emit({ type: 'progress', percent: 25 });
     worker.emit({ type: 'progress', percent: 90 });
-    worker.emit({ type: 'done', data: new Uint8Array([1, 2, 3, 4]) });
+    worker.emit({
+      type: 'done',
+      data: new Uint8Array([1, 2, 3, 4]),
+      warnings: ['Could not probe audio stream for in.0; treating as video-only.'],
+    });
 
     const blob = await task;
     expect(progressValues).toEqual([25, 90]);
+    expect(task.getWarnings()).toEqual([
+      'Could not probe audio stream for in.0; treating as video-only.',
+    ]);
     expect(blob).toBeInstanceOf(Blob);
     expect(blob.type).toBe('video/mp4');
     expect(blob.size).toBe(4);

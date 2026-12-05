@@ -18,9 +18,23 @@ describe('exportMessages type guards', () => {
     expect(isExportWorkerInMessage(null)).toBe(false);
   });
 
-  it('validates outgoing worker messages', () => {
+  it('validates outgoing worker messages including optional warnings on done', () => {
     expect(isExportWorkerOutMessage({ type: 'progress', percent: 45 })).toBe(true);
     expect(isExportWorkerOutMessage({ type: 'done', data: new Uint8Array([1, 2]) })).toBe(true);
+    expect(
+      isExportWorkerOutMessage({
+        type: 'done',
+        data: new Uint8Array([1, 2]),
+        warnings: ['Could not probe audio'],
+      }),
+    ).toBe(true);
+    expect(
+      isExportWorkerOutMessage({
+        type: 'done',
+        data: new Uint8Array([1, 2]),
+        warnings: [123],
+      }),
+    ).toBe(false);
     expect(isExportWorkerOutMessage({ type: 'error', message: 'boom' })).toBe(true);
     expect(isExportWorkerOutMessage({ type: 'cancelled' })).toBe(true);
     expect(isExportWorkerOutMessage({ type: 'progress', percent: '45' })).toBe(false);

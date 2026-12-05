@@ -14,6 +14,7 @@ export interface ExportInput {
 
 export type ExportTask = Promise<Blob> & {
   cancel: () => void;
+  getWarnings: () => string[];
 };
 
 /** Format default local export filename: clipforge-<resolution>-<YYYYMMDD-HHMM>.mp4 */
@@ -45,7 +46,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
   }, 1000);
 }
 
-/** Run timeline MP4 export inside a module Web Worker and expose cancel(). */
+/** Run timeline MP4 export inside a module Web Worker and expose cancel() and getWarnings(). */
 export function startExport(
   input: ExportInput,
   resolution: ResolutionPreset,
@@ -60,7 +61,10 @@ export function startExport(
 
   if ('error' in plan) {
     const rejected = Promise.reject(new Error(plan.error));
-    return Object.assign(rejected, { cancel: () => {} });
+    return Object.assign(rejected, {
+      cancel: () => {},
+      getWarnings: () => [],
+    });
   }
 
   const command = buildFFmpegCommand(plan);
@@ -70,6 +74,7 @@ export function startExport(
 
   let settled = false;
   let rejectFn: ((reason: Error) => void) | null = null;
+  let workerWarnings: string[] = [];
 
   const cleanupWorker = () => {
     worker.onmessage = null;
@@ -95,6 +100,7 @@ export function startExport(
       cleanupWorker();
 
       if (message.type === 'done') {
+        workerWarnings = message.warnings ? [...message.warnings] : [];
         resolve(new Blob([new Uint8Array(message.data)], { type: 'video/mp4' }));
       } else if (message.type === 'cancelled') {
         reject(new Error('Export cancelled.'));
@@ -116,6 +122,7 @@ export function startExport(
       inputs: command.inputs,
       outputName: command.outputName,
       resolution: plan.resolution,
+      plan,
     };
     worker.postMessage(startMsg);
   });
@@ -133,5 +140,7 @@ export function startExport(
     rejectFn?.(new Error('Export cancelled.'));
   };
 
-  return Object.assign(promise, { cancel });
+  const getWarnings = (): string[] => [...workerWarnings];
+
+  return Object.assign(promise, { cancel, getWarnings });
 }

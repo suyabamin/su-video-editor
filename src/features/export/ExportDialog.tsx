@@ -23,6 +23,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
+  const [exportWarnings, setExportWarnings] = useState<string[]>([]);
 
   const taskRef = useRef<ExportTask | null>(null);
 
@@ -45,6 +46,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     setProgress(0);
     setError(null);
     setExportedBlob(null);
+    setExportWarnings([]);
 
     const task = startExport({ tracks, clips, media }, resolution, (percent) => {
       setProgress(percent);
@@ -55,6 +57,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
       .then((blob) => {
         setProgress(100);
         setExportedBlob(blob);
+        setExportWarnings(task.getWarnings());
       })
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : 'Export failed.';
@@ -106,6 +109,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
             onChange={(e) => {
               setResolution(e.target.value as ResolutionPreset);
               setExportedBlob(null);
+              setExportWarnings([]);
             }}
           >
             <option value="720p">720p (1280x720)</option>
@@ -145,6 +149,14 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
               <div className="cf-export-progress-fill" style={{ width: `${progress}%` }} />
             </div>
             <span className="cf-export-progress-label">{progress}%</span>
+          </div>
+        )}
+
+        {!isExporting && exportedBlob && exportWarnings.length > 0 && (
+          <div role="status" className="cf-msg cf-msg-warning">
+            {exportWarnings.map((w, idx) => (
+              <div key={idx}>{w}</div>
+            ))}
           </div>
         )}
 

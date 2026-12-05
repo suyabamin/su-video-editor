@@ -76,7 +76,10 @@ describe('ExportDialog and TopBar Export button', () => {
       const promise = new Promise<Blob>((resolve) => {
         resolveBlob = resolve;
       });
-      return Object.assign(promise, { cancel: cancelSpy });
+      return Object.assign(promise, {
+        cancel: cancelSpy,
+        getWarnings: () => ['Could not probe audio stream for in.0; treating as video-only.'],
+      });
     });
     const downloadSpy = vi.spyOn(exportController, 'downloadBlob').mockImplementation(() => {});
 
@@ -98,6 +101,9 @@ describe('ExportDialog and TopBar Export button', () => {
 
     const downloadBtn = screen.getByRole('button', { name: 'Download' });
     expect(downloadBtn).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Could not probe audio stream for in.0; treating as video-only.',
+    );
     fireEvent.click(downloadBtn);
     expect(downloadSpy).toHaveBeenCalledWith(outputBlob, expect.stringMatching(/^clipforge-720p-/));
   });
@@ -110,7 +116,7 @@ describe('ExportDialog and TopBar Export button', () => {
       const promise = new Promise<Blob>((_resolve, reject) => {
         rejectExport = reject;
       });
-      return Object.assign(promise, { cancel: vi.fn() });
+      return Object.assign(promise, { cancel: vi.fn(), getWarnings: () => [] });
     });
 
     render(<ExportDialog onClose={() => {}} />);
