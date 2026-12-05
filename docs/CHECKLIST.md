@@ -12,11 +12,11 @@ Run these checks after each phase. Mark each item only after testing in the brow
 
 ## Import
 
-- [ ] Imports MP4 (H.264) video
-- [ ] Imports MP3 and WAV audio
-- [ ] Imports JPG and PNG images
-- [ ] Rejects unsupported file with a clear message
-- [ ] Large file (over 500 MB) shows a warning
+- [ ] Imports MP4 (H.264) video (validation and mocked import tested in Vitest; real H.264 browser test pending)
+- [ ] Imports MP3 and WAV audio (validation and mocked import tested in Vitest; real audio browser test pending)
+- [ ] Imports JPG and PNG images (validation and mocked import tested in Vitest; real image browser test pending)
+- [x] Rejects unsupported file with a clear message
+- [x] Large file (over 500 MB) shows a warning
 
 ## Timeline
 
