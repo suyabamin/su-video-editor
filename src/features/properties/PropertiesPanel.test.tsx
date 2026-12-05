@@ -167,4 +167,84 @@ describe('PropertiesPanel and TrackControls', () => {
     fireEvent.change(fontSelect, { target: { value: 'tiro-bangla-regular' } });
     expect(useEditorStore.getState().clips[clipId].fontId).toBe('tiro-bangla-regular');
   });
+
+  it('hides Effects section for audio clips and updates/resets effects for video clips', () => {
+    useEditorStore.setState({
+      media: {
+        v1: {
+          id: 'v1',
+          name: 'clip.mp4',
+          kind: 'video',
+          mimeType: 'video/mp4',
+          sizeBytes: 1024,
+          url: 'blob:v1',
+          durationSec: 10,
+        },
+        a1: {
+          id: 'a1',
+          name: 'bgm.mp3',
+          kind: 'audio',
+          mimeType: 'audio/mpeg',
+          sizeBytes: 512,
+          url: 'blob:a1',
+          durationSec: 10,
+        },
+      },
+      mediaOrder: ['v1', 'a1'],
+      tracks: [
+        {
+          id: 'video-1',
+          kind: 'video',
+          name: 'Video 1',
+          clipIds: ['cv'],
+          muted: false,
+          locked: false,
+        },
+        {
+          id: 'audio-1',
+          kind: 'audio',
+          name: 'Audio 1',
+          clipIds: ['ca'],
+          muted: false,
+          locked: false,
+        },
+      ],
+      clips: {
+        cv: {
+          id: 'cv',
+          mediaId: 'v1',
+          trackId: 'video-1',
+          startOnTimeline: 0,
+          inPoint: 0,
+          outPoint: 10,
+        },
+        ca: {
+          id: 'ca',
+          mediaId: 'a1',
+          trackId: 'audio-1',
+          startOnTimeline: 0,
+          inPoint: 0,
+          outPoint: 10,
+        },
+      },
+      selectedClipId: 'ca',
+    });
+
+    const { rerender } = render(<PropertiesPanel />);
+    expect(screen.queryByLabelText('Brightness')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Reset effects')).not.toBeInTheDocument();
+
+    act(() => {
+      useEditorStore.getState().selectClip('cv');
+    });
+    rerender(<PropertiesPanel />);
+
+    const brightness = screen.getByLabelText('Brightness');
+    fireEvent.change(brightness, { target: { value: '40' } });
+    fireEvent.pointerUp(brightness);
+    expect(useEditorStore.getState().clips.cv.brightness).toBeCloseTo(0.4, 6);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset effects' }));
+    expect(useEditorStore.getState().clips.cv.brightness).toBe(0);
+  });
 });

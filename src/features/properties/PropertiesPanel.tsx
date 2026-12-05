@@ -1,22 +1,218 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import {
   withClipDefaults,
+  withEffectDefaults,
   withSpeedDefault,
   withTextDefaults,
   type ClipWithDefaults,
+  type ClipWithEffectDefaults,
   type TextClipWithDefaults,
 } from '../../engine/clipDefaults.ts';
 import { SPEED_PRESETS } from '../../engine/clipOps.ts';
 import { FONTS, fontById } from '../../engine/fonts.ts';
+import type { TransitionKind } from '../../engine/types.ts';
 import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
-import { useEditorStore } from '../../store/editorStore.ts';
+import { useEditorStore, type ClipEffectsPatch } from '../../store/editorStore.ts';
 
-interface ClipPropertiesFormProps {
-  clip: ClipWithDefaults & { speed: number };
-  isImage: boolean;
+interface EffectSliderProps {
+  id: string;
+  label: string;
+  unit: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+  onCommit: (value: number) => void;
 }
 
-function ClipPropertiesForm({ clip, isImage }: ClipPropertiesFormProps) {
+function EffectSlider({ id, label, unit, min, max, value, onChange, onCommit }: EffectSliderProps) {
+  return (
+    <div className="cf-prop-group">
+      <div className="cf-prop-row">
+        <label htmlFor={id}>{label}</label>
+        <span>
+          {value}
+          {unit}
+        </span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={() => onCommit(value)}
+        onKeyUp={() => onCommit(value)}
+      />
+    </div>
+  );
+}
+
+interface EffectsSectionProps {
+  clip: ClipWithEffectDefaults;
+}
+
+function EffectsSection({ clip }: EffectsSectionProps) {
+  const setClipEffects = useEditorStore((s) => s.setClipEffects);
+  const setClipTransition = useEditorStore((s) => s.setClipTransition);
+  const resetClipEffects = useEditorStore((s) => s.resetClipEffects);
+
+  const [brightnessPct, setBrightnessPct] = useState(() => Math.round(clip.brightness * 100));
+  const [contrastPct, setContrastPct] = useState(() => Math.round(clip.contrast * 100));
+  const [saturationPct, setSaturationPct] = useState(() => Math.round(clip.saturation * 100));
+  const [exposurePct, setExposurePct] = useState(() => Math.round(clip.exposure * 100));
+  const [temperaturePct, setTemperaturePct] = useState(() => Math.round(clip.temperature * 100));
+  const [blurPx, setBlurPx] = useState(() => Math.round(clip.blurPx));
+  const [glowPct, setGlowPct] = useState(() => Math.round(clip.glow * 100));
+  const [transSecStr, setTransSecStr] = useState(() =>
+    String(Number(clip.transitionInSec.toFixed(2))),
+  );
+
+  const commitEffect = (patch: ClipEffectsPatch) => {
+    setClipEffects(clip.id, patch);
+  };
+
+  const commitTransSec = () => {
+    const parsed = Number(transSecStr);
+    setClipTransition(clip.id, clip.transitionIn, Number.isFinite(parsed) ? parsed : 0);
+  };
+
+  const handleTransKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      commitTransSec();
+    }
+  };
+
+  const handleTransitionKindChange = (kind: TransitionKind) => {
+    const nextSec = kind === 'none' ? 0 : clip.transitionInSec > 0 ? clip.transitionInSec : 0.5;
+    setClipTransition(clip.id, kind, nextSec);
+  };
+
+  return (
+    <div className="cf-prop-group">
+      <div className="cf-prop-row">
+        <strong>Effects</strong>
+        <button
+          type="button"
+          className="cf-btn"
+          aria-label="Reset effects"
+          onClick={() => resetClipEffects(clip.id)}
+        >
+          Reset effects
+        </button>
+      </div>
+      <EffectSlider
+        id="cf-prop-brightness"
+        label="Brightness"
+        unit="%"
+        min={-100}
+        max={100}
+        value={brightnessPct}
+        onChange={setBrightnessPct}
+        onCommit={(v) => commitEffect({ brightness: v / 100 })}
+      />
+      <EffectSlider
+        id="cf-prop-contrast"
+        label="Contrast"
+        unit="%"
+        min={0}
+        max={200}
+        value={contrastPct}
+        onChange={setContrastPct}
+        onCommit={(v) => commitEffect({ contrast: v / 100 })}
+      />
+      <EffectSlider
+        id="cf-prop-saturation"
+        label="Saturation"
+        unit="%"
+        min={0}
+        max={200}
+        value={saturationPct}
+        onChange={setSaturationPct}
+        onCommit={(v) => commitEffect({ saturation: v / 100 })}
+      />
+      <EffectSlider
+        id="cf-prop-exposure"
+        label="Exposure"
+        unit="%"
+        min={-100}
+        max={100}
+        value={exposurePct}
+        onChange={setExposurePct}
+        onCommit={(v) => commitEffect({ exposure: v / 100 })}
+      />
+      <EffectSlider
+        id="cf-prop-temperature"
+        label="Temperature"
+        unit="%"
+        min={-100}
+        max={100}
+        value={temperaturePct}
+        onChange={setTemperaturePct}
+        onCommit={(v) => commitEffect({ temperature: v / 100 })}
+      />
+      <EffectSlider
+        id="cf-prop-blur"
+        label="Blur"
+        unit="px"
+        min={0}
+        max={20}
+        value={blurPx}
+        onChange={setBlurPx}
+        onCommit={(v) => commitEffect({ blurPx: v })}
+      />
+      <EffectSlider
+        id="cf-prop-glow"
+        label="Glow"
+        unit="%"
+        min={0}
+        max={100}
+        value={glowPct}
+        onChange={setGlowPct}
+        onCommit={(v) => commitEffect({ glow: v / 100 })}
+      />
+      <label className="cf-prop-row">
+        <span>Transition</span>
+        <select
+          className="cf-track-select"
+          aria-label="Transition"
+          value={clip.transitionIn}
+          onChange={(e) => handleTransitionKindChange(e.target.value as TransitionKind)}
+        >
+          <option value="none">None</option>
+          <option value="fade">Fade</option>
+          <option value="slide">Slide</option>
+          <option value="zoom">Zoom</option>
+        </select>
+      </label>
+      <label className="cf-prop-row">
+        <span>Transition (s)</span>
+        <input
+          type="number"
+          aria-label="Transition seconds"
+          min={0}
+          max={2}
+          step={0.1}
+          value={transSecStr}
+          onChange={(e) => setTransSecStr(e.target.value)}
+          onBlur={commitTransSec}
+          onKeyDown={handleTransKeyDown}
+        />
+      </label>
+    </div>
+  );
+}
+
+interface ClipPropertiesFormProps {
+  clip: ClipWithDefaults & ClipWithEffectDefaults & { speed: number };
+  isImage: boolean;
+  isVisual: boolean;
+}
+
+function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps) {
   const setClipVolume = useEditorStore((s) => s.setClipVolume);
   const setClipFades = useEditorStore((s) => s.setClipFades);
   const setClipSpeed = useEditorStore((s) => s.setClipSpeed);
@@ -167,6 +363,8 @@ function ClipPropertiesForm({ clip, isImage }: ClipPropertiesFormProps) {
           </button>
         </div>
       </div>
+
+      {isVisual && <EffectsSection clip={clip} />}
     </div>
   );
 }
@@ -414,11 +612,35 @@ export function PropertiesPanel() {
 
   const clipWithDefaults = {
     ...withClipDefaults(selectedClip),
+    ...withEffectDefaults(selectedClip),
     speed: withSpeedDefault(selectedClip).speed,
   };
   const asset = media[selectedClip.mediaId];
   const isImage = asset?.kind === 'image';
-  const formKey = `${selectedClip.id}:${clipWithDefaults.speed}:${clipWithDefaults.volume}:${clipWithDefaults.fadeInSec}:${clipWithDefaults.fadeOutSec}`;
+  const isVisual = asset?.kind === 'video' || asset?.kind === 'image';
+  const formKey = [
+    selectedClip.id,
+    clipWithDefaults.speed,
+    clipWithDefaults.volume,
+    clipWithDefaults.fadeInSec,
+    clipWithDefaults.fadeOutSec,
+    clipWithDefaults.brightness,
+    clipWithDefaults.contrast,
+    clipWithDefaults.saturation,
+    clipWithDefaults.exposure,
+    clipWithDefaults.temperature,
+    clipWithDefaults.blurPx,
+    clipWithDefaults.glow,
+    clipWithDefaults.transitionIn,
+    clipWithDefaults.transitionInSec,
+  ].join(':');
 
-  return <ClipPropertiesForm key={formKey} clip={clipWithDefaults} isImage={isImage} />;
+  return (
+    <ClipPropertiesForm
+      key={formKey}
+      clip={clipWithDefaults}
+      isImage={isImage}
+      isVisual={isVisual}
+    />
+  );
 }
