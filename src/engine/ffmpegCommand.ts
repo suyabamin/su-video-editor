@@ -8,15 +8,15 @@ export interface FFmpegInputFile {
   kind?: 'video' | 'image' | 'audio';
 }
 
-export interface FFmpegTextFile {
+export interface FFmpegTextPng {
   name: string;
-  content: string;
+  index: number;
 }
 
 export interface FFmpegCommandSpec {
   args: string[];
   inputs: FFmpegInputFile[];
-  textFiles: FFmpegTextFile[];
+  textPngs: FFmpegTextPng[];
   outputName: 'out.mp4';
 }
 
@@ -81,26 +81,6 @@ function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[
   return ops;
 }
 
-function buildTextAlphaOption(
-  startStr: string,
-  endStr: string,
-  fadeIn: number,
-  fadeOut: number,
-): string {
-  const fIn = formatSeconds(fadeIn);
-  const fOut = formatSeconds(fadeOut);
-  if (fadeIn > 0 && fadeOut > 0) {
-    return `:alpha='if(lt(t-${startStr},${fIn}),(t-${startStr})/${fIn},if(gt(t-${endStr}+${fOut},0),(${endStr}-t)/${fOut},1))'`;
-  }
-  if (fadeIn > 0) {
-    return `:alpha='if(lt(t-${startStr},${fIn}),(t-${startStr})/${fIn},1)'`;
-  }
-  if (fadeOut > 0) {
-    return `:alpha='if(gt(t-${endStr}+${fOut},0),(${endStr}-t)/${fOut},1)'`;
-  }
-  return '';
-}
-
 function findMatchingVideoEntry(
   entries: VideoInputEntry[],
   mediaId: MediaId,
@@ -130,7 +110,7 @@ export function buildFFmpegCommand(
 
   const args: string[] = [];
   const inputs: FFmpegInputFile[] = [];
-  const textFiles: FFmpegTextFile[] = [];
+  const textPngs: FFmpegTextPng[] = [];
   const filters: string[] = [];
 
   // Input 0: black base canvas at target resolution and frame rate.
@@ -199,23 +179,40 @@ export function buildFFmpegCommand(
     currentVideoLabel = 'vout';
   }
 
-  // Text overlays: burn each TextSegment with drawtext referencing txt<N>.txt in FFmpeg FS.
+  // Text overlays: loop transparent PNG inputs (txt<N>.png) after video overlays.
   const textSegments = plan.textSegments ?? [];
   for (let tIdx = 0; tIdx < textSegments.length; tIdx += 1) {
     const tseg = textSegments[tIdx];
-    const textFileName = `txt${tIdx}.txt`;
-    textFiles.push({ name: textFileName, content: tseg.text });
+    const pngName = `txt${tIdx}.png`;
+    textPngs.push({ name: pngName, index: tIdx });
+
+    const streamIdx = nextStreamIdx;
+    nextStreamIdx += 1;
 
     const startStr = formatSeconds(tseg.timelineStart);
     const endStr = formatSeconds(tseg.timelineEnd);
+    const loopEndStr = formatSeconds(Math.max(0.01, tseg.timelineEnd));
     const segDur = Math.max(0.01, tseg.timelineEnd - tseg.timelineStart);
     const fadeIn = Math.max(0, Math.min(tseg.fadeIn, segDur));
     const fadeOut = Math.max(0, Math.min(tseg.fadeOut, Math.max(0, segDur - fadeIn)));
-    const alphaOption = buildTextAlphaOption(startStr, endStr, fadeIn, fadeOut);
-    const outLabel = `tout${tIdx}`;
 
+    args.push('-loop', '1', '-t', loopEndStr, '-i', pngName);
+
+    const pngChain: string[] = [`[${streamIdx}:v]setpts=PTS+${startStr}/TB`, 'format=rgba'];
+    if (fadeIn > 0) {
+      pngChain.push(`fade=t=in:st=${startStr}:d=${formatSeconds(fadeIn)}:alpha=1`);
+    }
+    if (fadeOut > 0) {
+      const fadeOutStart = Math.max(tseg.timelineStart, tseg.timelineEnd - fadeOut);
+      pngChain.push(
+        `fade=t=out:st=${formatSeconds(fadeOutStart)}:d=${formatSeconds(fadeOut)}:alpha=1`,
+      );
+    }
+    filters.push(`${pngChain.join(',')}[txt${tIdx}]`);
+
+    const outLabel = `tout${tIdx}`;
     filters.push(
-      `[${currentVideoLabel}]drawtext=fontfile=/font.ttf:textfile=${textFileName}:fontsize=${formatSeconds(tseg.fontPx)}:fontcolor=${tseg.color}:x=${formatSeconds(tseg.x)}-text_w/2:y=${formatSeconds(tseg.y)}-text_h/2${alphaOption}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
+      `[${currentVideoLabel}][txt${tIdx}]overlay=0:0:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
     );
     currentVideoLabel = outLabel;
   }
@@ -315,7 +312,7 @@ export function buildFFmpegCommand(
   return {
     args,
     inputs,
-    textFiles,
+    textPngs,
     outputName,
   };
 }

@@ -243,7 +243,7 @@ describe('buildFFmpegCommand', () => {
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
 
-  it('adds drawtext once per text segment with txt files, fades, and never inlines user text', () => {
+  it('overlays text as looped PNG inputs with fade alpha, never using drawtext or inlining text', () => {
     const plan: ExportPlan = {
       duration: 6,
       resolution: { width: 1280, height: 720 },
@@ -251,9 +251,9 @@ describe('buildFFmpegCommand', () => {
       audioSegments: [],
       textSegments: [
         {
-          text: "Secret: '100%' text",
-          fontId: 'roboto-regular',
-          fontFamily: 'CF-roboto-regular',
+          text: 'Hello: 100%',
+          fontId: 'tiro-bangla-regular',
+          fontFamily: 'CF-tiro-bangla-regular',
           timelineStart: 1,
           timelineEnd: 4,
           fontPx: 72,
@@ -284,24 +284,25 @@ describe('buildFFmpegCommand', () => {
     const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
     const joined = cmd.args.join(' ');
 
-    expect(cmd.textFiles).toEqual([
-      { name: 'txt0.txt', content: "Secret: '100%' text" },
-      { name: 'txt1.txt', content: 'Plain static text' },
+    expect(cmd.textPngs).toEqual([
+      { name: 'txt0.png', index: 0 },
+      { name: 'txt1.png', index: 1 },
     ]);
-    expect(joined).not.toContain("Secret: '100%' text");
+    expect(joined).not.toContain('drawtext');
+    expect(joined).not.toContain('Hello: 100%');
     expect(joined).not.toContain('Plain static text');
-
-    const drawtextMatches = filterArg.match(/drawtext=/g);
-    expect(drawtextMatches).toHaveLength(2);
+    expect(joined).toContain('-loop 1 -t 4 -i txt0.png');
+    expect(joined).toContain('-loop 1 -t 6 -i txt1.png');
 
     const parts = filterArg.split(';');
-    const dt0 = parts.find((p) => p.includes('textfile=txt0.txt'))!;
-    const dt1 = parts.find((p) => p.includes('textfile=txt1.txt'))!;
-    expect(dt0).toContain("enable='between(t,1,4)'");
-    expect(dt0).toContain('fontcolor=#ff0000');
-    expect(dt0).toContain('alpha=');
-    expect(dt1).toContain("enable='between(t,4,6)'");
-    expect(dt1).not.toContain('alpha=');
+    const txt0Chain = parts.find((p) => p.endsWith('[txt0]'))!;
+    const txt1Chain = parts.find((p) => p.endsWith('[txt1]'))!;
+    expect(txt0Chain).toBe(
+      '[1:v]setpts=PTS+1/TB,format=rgba,fade=t=in:st=1:d=0.5:alpha=1,fade=t=out:st=3.5:d=0.5:alpha=1[txt0]',
+    );
+    expect(txt1Chain).toBe('[2:v]setpts=PTS+4/TB,format=rgba[txt1]');
+    expect(filterArg).toContain("[vout][txt0]overlay=0:0:enable='between(t,1,4)'[tout0]");
+    expect(filterArg).toContain("[tout0][txt1]overlay=0:0:enable='between(t,4,6)'[tout1]");
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
 

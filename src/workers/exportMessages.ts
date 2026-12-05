@@ -1,12 +1,11 @@
 import type { ExportPlan, ExportResolution } from '../engine/exportPlan.ts';
-import type { FFmpegInputFile, FFmpegTextFile } from '../engine/ffmpegCommand.ts';
+import type { FFmpegInputFile } from '../engine/ffmpegCommand.ts';
 
 export type ExportWorkerInMessage =
   | {
       type: 'start';
       args: string[];
       inputs: FFmpegInputFile[];
-      textFiles?: FFmpegTextFile[];
       outputName: string;
       resolution: ExportResolution;
       plan?: ExportPlan;
