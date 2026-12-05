@@ -4,12 +4,15 @@ import {
   clipAtTime,
   clipDuration,
   clipEnd,
+  clipTimelineDuration,
   fadeGain,
   findOverlap,
   moveClip,
   rotateClip,
   setFades,
+  setSpeed,
   setVolume,
+  sourceTimeAt,
   splitAt,
   timelineEnd,
   toggleFlip,
@@ -163,5 +166,35 @@ describe('clipOps', () => {
     expect(fadeGain(10, 10, 2, 2)).toBe(0);
     expect(fadeGain(0, 10, 0, 0)).toBe(1);
     expect(fadeGain(10, 10, 0, 0)).toBe(1);
+  });
+
+  it('computes clipTimelineDuration at 0.5x, 1x, and 2x speed and updates timelineEnd', () => {
+    const base1x: Clip = { ...baseClip, inPoint: 0, outPoint: 10, startOnTimeline: 0 };
+    expect(clipTimelineDuration(base1x)).toBe(10);
+    expect(clipTimelineDuration({ ...base1x, speed: 0.5 })).toBe(20);
+    expect(clipTimelineDuration({ ...base1x, speed: 2 })).toBe(5);
+
+    expect(timelineEnd([base1x])).toBe(10);
+    expect(timelineEnd([{ ...base1x, speed: 2 }])).toBe(5);
+    expect(timelineEnd([{ ...base1x, speed: 0.5 }])).toBe(20);
+  });
+
+  it('maps playhead to sourceTimeAt at 2x speed', () => {
+    const fastClip: Clip = {
+      ...baseClip,
+      startOnTimeline: 5,
+      inPoint: 2,
+      outPoint: 12,
+      speed: 2,
+    };
+    expect(sourceTimeAt(fastClip, 5)).toBe(2);
+    expect(sourceTimeAt(fastClip, 7)).toBe(6);
+    expect(sourceTimeAt(fastClip, 10)).toBe(12);
+  });
+
+  it('snaps setSpeed to nearest preset of [0.5, 1, 2]', () => {
+    expect(setSpeed(baseClip, 0.7).speed).toBe(0.5);
+    expect(setSpeed(baseClip, 1.6).speed).toBe(2);
+    expect(setSpeed(baseClip, 1.1).speed).toBe(1);
   });
 });

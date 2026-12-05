@@ -2,15 +2,26 @@ import type { Clip, ClipId } from './types.ts';
 
 export const MIN_CLIP_SEC = 0.1;
 const EPSILON = 1e-9;
+export const SPEED_PRESETS = [0.5, 1, 2] as const;
 
-/** Return the duration of a clip on the timeline in seconds. */
+function getSafeSpeed(c: Clip): number {
+  const s = c.speed ?? 1;
+  return Number.isFinite(s) && s > 0 ? s : 1;
+}
+
+/** Return the raw source duration of a clip in seconds (outPoint - inPoint). */
 export function clipDuration(c: Clip): number {
   return Math.max(0, c.outPoint - c.inPoint);
 }
 
+/** Return the duration of a clip on the timeline in seconds ((outPoint - inPoint) / speed). */
+export function clipTimelineDuration(c: Clip): number {
+  return clipDuration(c) / getSafeSpeed(c);
+}
+
 /** Return the timeline end position (seconds) of a clip. */
 export function clipEnd(c: Clip): number {
-  return c.startOnTimeline + clipDuration(c);
+  return c.startOnTimeline + clipTimelineDuration(c);
 }
 
 /** Return the maximum end time across all clips, or 0 if there are none. */
@@ -37,17 +48,43 @@ export function clipAtTime(clips: Clip[], trackClipIds: ClipId[], t: number): Cl
   return undefined;
 }
 
+/** Return source media time (seconds) corresponding to the given timeline playhead. */
+export function sourceTimeAt(c: Clip, playhead: number): number {
+  return c.inPoint + (playhead - c.startOnTimeline) * getSafeSpeed(c);
+}
+
+/** Snap and set clip speed to the nearest preset of [0.5, 1, 2]. */
+export function setSpeed(c: Clip, speed: number): Clip {
+  if (!Number.isFinite(speed)) {
+    return c;
+  }
+  let nearest: number = SPEED_PRESETS[0];
+  let bestDiff = Math.abs(speed - nearest);
+  for (const preset of SPEED_PRESETS) {
+    const diff = Math.abs(speed - preset);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      nearest = preset;
+    }
+  }
+  return {
+    ...c,
+    speed: nearest,
+  };
+}
+
 /** Trim the left edge of a clip, clamping to source bounds and MIN_CLIP_SEC. */
 export function trimLeft(c: Clip, newStart: number, sourceDuration: number): Clip {
   void sourceDuration;
+  const speed = getSafeSpeed(c);
   const end = clipEnd(c);
-  const minStart = Math.max(0, c.startOnTimeline - c.inPoint);
+  const minStart = Math.max(0, c.startOnTimeline - c.inPoint / speed);
   const maxStart = Math.max(minStart, end - MIN_CLIP_SEC);
   const clampedStart = Number.isFinite(newStart)
     ? Math.min(maxStart, Math.max(minStart, newStart))
     : c.startOnTimeline;
   const delta = clampedStart - c.startOnTimeline;
-  const inPoint = Math.max(0, c.inPoint + delta);
+  const inPoint = Math.max(0, c.inPoint + delta * speed);
 
   return {
     ...c,
@@ -58,12 +95,13 @@ export function trimLeft(c: Clip, newStart: number, sourceDuration: number): Cli
 
 /** Trim the right edge of a clip, clamping to source bounds and MIN_CLIP_SEC. */
 export function trimRight(c: Clip, newEnd: number, sourceDuration: number): Clip {
+  const speed = getSafeSpeed(c);
   const minEnd = c.startOnTimeline + MIN_CLIP_SEC;
-  const maxEnd = Math.max(minEnd, c.startOnTimeline + (sourceDuration - c.inPoint));
+  const maxEnd = Math.max(minEnd, c.startOnTimeline + (sourceDuration - c.inPoint) / speed);
   const clampedEnd = Number.isFinite(newEnd)
     ? Math.min(maxEnd, Math.max(minEnd, newEnd))
     : clipEnd(c);
-  const outPoint = c.inPoint + (clampedEnd - c.startOnTimeline);
+  const outPoint = c.inPoint + (clampedEnd - c.startOnTimeline) * speed;
 
   return {
     ...c,
@@ -82,7 +120,7 @@ export function splitAt(c: Clip, t: number, newId: ClipId): [Clip, Clip] | null 
     return null;
   }
 
-  const splitSourceTime = c.inPoint + (t - start);
+  const splitSourceTime = sourceTimeAt(c, t);
   const left: Clip = {
     ...c,
     outPoint: splitSourceTime,
