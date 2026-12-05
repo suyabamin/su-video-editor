@@ -34,10 +34,24 @@ describe('PropertiesPanel and TrackControls', () => {
       },
       mediaOrder: ['img1'],
       tracks: [
-        { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+        {
+          id: 'video-1',
+          kind: 'video',
+          name: 'Video 1',
+          clipIds: ['c1'],
+          muted: false,
+          locked: false,
+        },
       ],
       clips: {
-        c1: { id: 'c1', mediaId: 'img1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
+        c1: {
+          id: 'c1',
+          mediaId: 'img1',
+          trackId: 'video-1',
+          startOnTimeline: 0,
+          inPoint: 0,
+          outPoint: 5,
+        },
       },
       selectedClipId: 'c1',
     });
@@ -65,10 +79,24 @@ describe('PropertiesPanel and TrackControls', () => {
       },
       mediaOrder: ['v1'],
       tracks: [
-        { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+        {
+          id: 'video-1',
+          kind: 'video',
+          name: 'Video 1',
+          clipIds: ['c1'],
+          muted: false,
+          locked: false,
+        },
       ],
       clips: {
-        c1: { id: 'c1', mediaId: 'v1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 10 },
+        c1: {
+          id: 'c1',
+          mediaId: 'v1',
+          trackId: 'video-1',
+          startOnTimeline: 0,
+          inPoint: 0,
+          outPoint: 10,
+        },
       },
       selectedClipId: 'c1',
     });

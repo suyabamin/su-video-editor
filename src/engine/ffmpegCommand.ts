@@ -1,9 +1,4 @@
-import {
-  EXPORT_FPS,
-  type AudioSegment,
-  type ExportPlan,
-  type VideoSegment,
-} from './exportPlan.ts';
+import { EXPORT_FPS, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
 import type { MediaId } from './types.ts';
 
 export interface FFmpegInputFile {
@@ -54,7 +49,8 @@ function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[
       ? Math.max(0, Math.min(2, aseg.volume))
       : 1;
   const ops: string[] = [`volume=${formatSeconds(volume)}`];
-  const clipDur = aseg.clipDuration !== undefined && aseg.clipDuration > 0 ? aseg.clipDuration : segDur;
+  const clipDur =
+    aseg.clipDuration !== undefined && aseg.clipDuration > 0 ? aseg.clipDuration : segDur;
   const fadeIn = Math.max(0, Math.min(aseg.fadeInSec ?? 0, clipDur));
   const fadeOut = Math.max(0, Math.min(aseg.fadeOutSec ?? 0, clipDur));
   if (fadeIn > 0) {
