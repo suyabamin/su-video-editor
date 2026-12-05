@@ -1,6 +1,7 @@
 ﻿import type { MediaKind } from '../engine/types.ts';
 
 export const LARGE_FILE_BYTES = 524288000;
+export const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
 
 export type ValidationResult =
   { ok: true; kind: MediaKind; warning?: string } | { ok: false; error: string };
@@ -60,6 +61,13 @@ export function validateMediaFile(file: File): ValidationResult {
     return {
       ok: false,
       error: `${file.name} is empty.`,
+    };
+  }
+
+  if (file.size > MAX_FILE_BYTES) {
+    return {
+      ok: false,
+      error: `${file.name} is over 2 GB and cannot be opened in the browser.`,
     };
   }
 

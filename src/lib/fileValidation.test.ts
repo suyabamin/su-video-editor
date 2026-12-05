@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LARGE_FILE_BYTES, validateMediaFile } from './fileValidation.ts';
+import { LARGE_FILE_BYTES, MAX_FILE_BYTES, validateMediaFile } from './fileValidation.ts';
 
 function makeFile(name: string, type: string, sizeBytes = 1024): File {
   const file = new File(['x'], name, { type });
@@ -78,6 +78,18 @@ describe('validateMediaFile', () => {
       ok: true,
       kind: 'video',
       warning: 'huge.mp4 is larger than 500 MB. Editing may be slow or run out of memory.',
+    });
+  });
+
+  it('rejects files over 2 GB with a clear message', () => {
+    expect(validateMediaFile(makeFile('giant.mp4', 'video/mp4', MAX_FILE_BYTES + 1))).toEqual({
+      ok: false,
+      error: 'giant.mp4 is over 2 GB and cannot be opened in the browser.',
+    });
+    expect(validateMediaFile(makeFile('limit.mp4', 'video/mp4', MAX_FILE_BYTES))).toEqual({
+      ok: true,
+      kind: 'video',
+      warning: 'limit.mp4 is larger than 500 MB. Editing may be slow or run out of memory.',
     });
   });
 });
