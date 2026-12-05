@@ -1,9 +1,10 @@
 ﻿import { FFmpeg } from '@ffmpeg/ffmpeg';
-import { fetchFile } from '@ffmpeg/util';
+import { fetchFile, toBlobURL } from '@ffmpeg/util';
 import type { ExportPlan } from '../engine/exportPlan.ts';
 import { buildFFmpegCommand, type FFmpegInputFile } from '../engine/ffmpegCommand.ts';
 import { parseHasAudio } from '../engine/ffmpegLog.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
+import { loadCoreUrls } from './loadCore.ts';
 
 interface WorkerPostScope {
   postMessage: (message: ExportWorkerOutMessage, transfer?: Transferable[]) => void;
@@ -53,10 +54,8 @@ async function handleStart(
   const createdFiles: string[] = [];
 
   try {
-    await ffmpeg.load({
-      coreURL: '/ffmpeg/ffmpeg-core.js',
-      wasmURL: '/ffmpeg/ffmpeg-core.wasm',
-    });
+    const { coreURL, wasmURL } = await loadCoreUrls(toBlobURL);
+    await ffmpeg.load({ coreURL, wasmURL });
 
     if (isCancelled) return;
 
