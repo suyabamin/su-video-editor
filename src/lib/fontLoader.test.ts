@@ -21,7 +21,7 @@ describe('loadFont', () => {
     clearFontCache();
   });
 
-  it('fetches font, loads FontFace, adds to document.fonts, and caches loaded ids', async () => {
+  it('fetches font, loads FontFace, adds to document.fonts, and loads each id once', async () => {
     const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
