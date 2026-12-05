@@ -1,7 +1,7 @@
 # Requirements
 
 ## 1. Product
-- Product name: **[আপনার নাম এখানে দিন, যেমন "ClipForge"]**
+- Product name: **ClipForge**
 - Type: Browser-only, session-only video editor
 - Target user: people who want quick edits without creating an account
 

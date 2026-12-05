@@ -1,4 +1,4 @@
-# Video Studio
+# ClipForge
 
 A browser-based, session-only video editor with a multi-track timeline, trimming, splitting, and MP4 export.
 
