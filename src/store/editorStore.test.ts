@@ -563,4 +563,72 @@ describe('useEditorStore media import', () => {
     expect(useEditorStore.getState().editMessages).toEqual(['Unknown font.']);
     expect(useEditorStore.getState().clips[clipId].fontId).toBe('roboto-regular');
   });
+
+  it('clamps, undoes, and resets clip effects', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 8 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().setClipEffects(clipId, {
+      brightness: 5,
+      contrast: 3,
+      saturation: -1,
+      blurPx: 50,
+      glow: 2,
+    });
+    expect(useEditorStore.getState().clips[clipId]).toMatchObject({
+      brightness: 1,
+      contrast: 2,
+      saturation: 0,
+      blurPx: 20,
+      glow: 1,
+    });
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].brightness).toBeUndefined();
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().clips[clipId].brightness).toBe(1);
+
+    useEditorStore.getState().resetClipEffects(clipId);
+    expect(useEditorStore.getState().clips[clipId]).toMatchObject({
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+      exposure: 0,
+      temperature: 0,
+      blurPx: 0,
+      glow: 0,
+      transitionIn: 'none',
+      transitionInSec: 0,
+    });
+  });
+
+  it('clamps transition length to half clip duration and rejects transitions on text clips', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 1.6 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'short.mp4', { type: 'video/mp4' })]);
+    const videoId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(videoId, 'video-1', 0);
+    const videoClipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().setClipTransition(videoClipId, 'fade', 2);
+    expect(useEditorStore.getState().clips[videoClipId].transitionIn).toBe('fade');
+    expect(useEditorStore.getState().clips[videoClipId].transitionInSec).toBeCloseTo(0.8, 6);
+
+    useEditorStore.getState().addTextClip(0);
+    const textClipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
+    useEditorStore.getState().setClipTransition(textClipId, 'fade', 1);
+    expect(useEditorStore.getState().editMessages).toEqual([
+      'Transitions work on video and image clips.',
+    ]);
+    expect(useEditorStore.getState().clips[textClipId].transitionIn).toBeUndefined();
+  });
 });

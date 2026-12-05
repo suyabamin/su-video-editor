@@ -1,5 +1,6 @@
 ﻿import { create } from 'zustand';
-import { withTextDefaults } from '../engine/clipDefaults.ts';
+import { withEffectDefaults, withTextDefaults } from '../engine/clipDefaults.ts';
+import { clampEffects } from '../engine/effects.ts';
 import { DEFAULT_FONT_ID, FONTS } from '../engine/fonts.ts';
 import {
   clipEnd,
@@ -25,6 +26,7 @@ import type {
   MediaKind,
   Track,
   TrackId,
+  TransitionKind,
 } from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
@@ -56,6 +58,16 @@ export interface TextClipPatch {
   fadeInSec?: number;
   fadeOutSec?: number;
 }
+
+export type ClipEffectsPatch = Partial<{
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  exposure: number;
+  temperature: number;
+  blurPx: number;
+  glow: number;
+}>;
 
 const DEFAULT_IMAGE_DURATION_SEC = 10;
 const DEFAULT_IMAGE_CLIP_SEC = 5;
@@ -237,6 +249,9 @@ export interface EditorState {
   setClipSpeed: (id: ClipId, speed: number) => void;
   setTextProps: (id: ClipId, patch: TextClipPatch) => void;
   setTextFont: (id: ClipId, fontId: string) => void;
+  setClipEffects: (id: ClipId, patch: ClipEffectsPatch) => void;
+  setClipTransition: (id: ClipId, kind: TransitionKind, seconds: number) => void;
+  resetClipEffects: (id: ClipId) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -1018,6 +1033,148 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     set({
       clips: { ...state.clips, [id]: { ...clip, fontId } },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setClipEffects: (id: ClipId, patch: ClipEffectsPatch) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    const asset = clip.mediaId ? state.media[clip.mediaId] : undefined;
+    if (track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) {
+      return;
+    }
+
+    const prev = withEffectDefaults(clip);
+    const clamped = clampEffects({ ...prev, ...patch });
+    if (
+      prev.brightness === clamped.brightness &&
+      prev.contrast === clamped.contrast &&
+      prev.saturation === clamped.saturation &&
+      prev.exposure === clamped.exposure &&
+      prev.temperature === clamped.temperature &&
+      prev.blurPx === clamped.blurPx &&
+      prev.glow === clamped.glow
+    ) {
+      return;
+    }
+
+    const updated: Clip = {
+      ...clip,
+      brightness: clamped.brightness,
+      contrast: clamped.contrast,
+      saturation: clamped.saturation,
+      exposure: clamped.exposure,
+      temperature: clamped.temperature,
+      blurPx: clamped.blurPx,
+      glow: clamped.glow,
+    };
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setClipTransition: (id: ClipId, kind: TransitionKind, seconds: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    const asset = clip.mediaId ? state.media[clip.mediaId] : undefined;
+    if (track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) {
+      set({
+        editMessages: ['Transitions work on video and image clips.'],
+        lastAddedClipId: null,
+      });
+      return;
+    }
+
+    const prev = withEffectDefaults(clip);
+    const maxSec = Math.min(2, clipTimelineDuration(clip) / 2);
+    const rawSec = Number.isFinite(seconds) ? seconds : prev.transitionInSec;
+    const clampedSec = Math.max(0, Math.min(maxSec, rawSec));
+    const normalized = clampEffects({
+      ...prev,
+      transitionIn: kind,
+      transitionInSec: clampedSec,
+    });
+
+    if (
+      prev.transitionIn === normalized.transitionIn &&
+      prev.transitionInSec === normalized.transitionInSec
+    ) {
+      return;
+    }
+
+    const updated: Clip = {
+      ...clip,
+      transitionIn: normalized.transitionIn,
+      transitionInSec: normalized.transitionInSec,
+    };
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  resetClipEffects: (id: ClipId) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    const prev = withEffectDefaults(clip);
+    if (
+      prev.brightness === 0 &&
+      prev.contrast === 1 &&
+      prev.saturation === 1 &&
+      prev.exposure === 0 &&
+      prev.temperature === 0 &&
+      prev.blurPx === 0 &&
+      prev.glow === 0 &&
+      prev.transitionIn === 'none' &&
+      prev.transitionInSec === 0
+    ) {
+      return;
+    }
+
+    const updated: Clip = {
+      ...clip,
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+      exposure: 0,
+      temperature: 0,
+      blurPx: 0,
+      glow: 0,
+      transitionIn: 'none',
+      transitionInSec: 0,
+    };
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
       history: nextHistory,
       lastAddedClipId: null,
       editMessages: [],
