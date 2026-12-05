@@ -24,8 +24,22 @@ const clips: Record<string, Clip> = {
 describe('resolveAudioSource', () => {
   it('returns clip on Audio 1 when present at playhead', () => {
     const tracks: Track[] = [
-      { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['a1'], muted: false, locked: false },
-      { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: ['a2'], muted: false, locked: false },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['a1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-2',
+        kind: 'audio',
+        name: 'Audio 2',
+        clipIds: ['a2'],
+        muted: false,
+        locked: false,
+      },
     ];
 
     expect(resolveAudioSource({ tracks, clips }, 4.5)).toEqual({
@@ -37,8 +51,22 @@ describe('resolveAudioSource', () => {
 
   it('falls back to Audio 2 when Audio 1 has no clip at playhead', () => {
     const tracks: Track[] = [
-      { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['a1'], muted: false, locked: false },
-      { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: ['a2'], muted: false, locked: false },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['a1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-2',
+        kind: 'audio',
+        name: 'Audio 2',
+        clipIds: ['a2'],
+        muted: false,
+        locked: false,
+      },
     ];
 
     expect(resolveAudioSource({ tracks, clips }, 8)).toEqual({
@@ -50,8 +78,22 @@ describe('resolveAudioSource', () => {
 
   it('returns null when no audio clip covers playhead', () => {
     const tracks: Track[] = [
-      { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['a1'], muted: false, locked: false },
-      { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: ['a2'], muted: false, locked: false },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['a1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-2',
+        kind: 'audio',
+        name: 'Audio 2',
+        clipIds: ['a2'],
+        muted: false,
+        locked: false,
+      },
     ];
 
     expect(resolveAudioSource({ tracks, clips }, 0.5)).toBeNull();
@@ -60,8 +102,22 @@ describe('resolveAudioSource', () => {
 
   it('ignores muted audio tracks', () => {
     const tracks: Track[] = [
-      { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['a1'], muted: true, locked: false },
-      { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: ['a2'], muted: false, locked: false },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['a1'],
+        muted: true,
+        locked: false,
+      },
+      {
+        id: 'audio-2',
+        kind: 'audio',
+        name: 'Audio 2',
+        clipIds: ['a2'],
+        muted: false,
+        locked: false,
+      },
     ];
 
     expect(resolveAudioSource({ tracks, clips }, 4.5)).toEqual({
