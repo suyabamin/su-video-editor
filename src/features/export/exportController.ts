@@ -1,6 +1,7 @@
 import { buildExportPlan, type ResolutionPreset } from '../../engine/exportPlan.ts';
 import { buildFFmpegCommand } from '../../engine/ffmpegCommand.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from '../../engine/types.ts';
+import { formatExportErrorMessage } from '../../workers/exportError.ts';
 import {
   isExportWorkerOutMessage,
   type ExportWorkerInMessage,
@@ -105,7 +106,7 @@ export function startExport(
       } else if (message.type === 'cancelled') {
         reject(new Error('Export cancelled.'));
       } else {
-        reject(new Error(message.message));
+        reject(new Error(formatExportErrorMessage(message.message)));
       }
     };
 

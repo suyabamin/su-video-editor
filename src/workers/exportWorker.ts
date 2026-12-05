@@ -3,6 +3,7 @@ import { fetchFile, toBlobURL } from '@ffmpeg/util';
 import type { ExportPlan } from '../engine/exportPlan.ts';
 import { buildFFmpegCommand, type FFmpegInputFile } from '../engine/ffmpegCommand.ts';
 import { parseHasAudio } from '../engine/ffmpegLog.ts';
+import { formatExportErrorMessage } from './exportError.ts';
 import { isExportWorkerInMessage, type ExportWorkerOutMessage } from './exportMessages.ts';
 import { loadCoreUrls } from './loadCore.ts';
 import { writeTextOverlayPngs, type FontSetLike } from './textOverlayPngs.ts';
@@ -54,6 +55,7 @@ async function handleStart(
   isCancelled = false;
 
   const createdFiles: string[] = [];
+  const execLogLines: string[] = [];
 
   try {
     const { coreURL, wasmURL } = await loadCoreUrls(toBlobURL);
@@ -106,6 +108,13 @@ async function handleStart(
       if (isCancelled) return;
     }
 
+    const handleExecLog = ({ message }: { type: string; message: string }) => {
+      if (execLogLines.length > 50) {
+        execLogLines.shift();
+      }
+      execLogLines.push(message);
+    };
+    ffmpeg.on('log', handleExecLog);
     ffmpeg.on('progress', ({ progress }) => {
       if (isCancelled) return;
       const percent = Math.min(100, Math.max(0, Math.round(progress * 100)));
@@ -113,6 +122,7 @@ async function handleStart(
     });
 
     const exitCode = await ffmpeg.exec(finalArgs);
+    ffmpeg.off('log', handleExecLog);
     if (isCancelled) return;
 
     if (exitCode !== 0) {
@@ -137,7 +147,7 @@ async function handleStart(
     );
   } catch (err) {
     if (!isCancelled) {
-      const message = err instanceof Error ? err.message : 'Export failed.';
+      const message = formatExportErrorMessage(err, execLogLines);
       workerScope.postMessage({ type: 'error', message });
     }
   } finally {

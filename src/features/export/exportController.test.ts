@@ -81,7 +81,7 @@ describe('exportController', () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects with the worker error message on error', async () => {
+  it('rejects with the worker error message on error and maps OOM errors cleanly', async () => {
     const task = startExport(
       { tracks: sampleTracks, clips: sampleClips, media: sampleMedia },
       '1080p',
@@ -91,6 +91,28 @@ describe('exportController', () => {
 
     await expect(task).rejects.toThrow('Encoding failed');
     expect(worker.terminate).toHaveBeenCalledTimes(1);
+
+    const oomTask = startExport(
+      { tracks: sampleTracks, clips: sampleClips, media: sampleMedia },
+      '1080p',
+    );
+    const oomWorker = MockWorker.instances[1];
+    oomWorker.emit({ type: 'error', message: 'Cannot enlarge memory arrays' });
+
+    await expect(oomTask).rejects.toThrow(
+      'Export ran out of memory. Try a shorter timeline or 720p.',
+    );
+    expect(oomWorker.terminate).toHaveBeenCalledTimes(1);
+
+    const crashTask = startExport(
+      { tracks: sampleTracks, clips: sampleClips, media: sampleMedia },
+      '720p',
+    );
+    const crashWorker = MockWorker.instances[2];
+    crashWorker.onerror?.(new Event('error'));
+
+    await expect(crashTask).rejects.toThrow('Export worker encountered an unexpected error.');
+    expect(crashWorker.terminate).toHaveBeenCalledTimes(1);
   });
 
   it('sends cancel message, terminates worker, and rejects with "Export cancelled."', async () => {
