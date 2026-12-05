@@ -97,3 +97,12 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Same settings visible in exported MP4 (manual check)
 - [ ] Fade transition plays in preview and export (manual check)
 - [ ] Slide and zoom work in preview only (manual check)
+
+## Stress test
+
+- [ ] Import 1080p 2-minute MP4: loads, duration correct (manual check)
+- [ ] Preview plays without stutter at 1080p (manual check)
+- [ ] Export 720p of a 1080p 2-minute clip: completes, time noted (manual check)
+- [ ] Export 1080p of the same clip: completes or shows a clear memory message (manual check)
+- [ ] Import a 3-minute MP3: loads, plays in preview (manual check)
+- [ ] Cancel during a long export: stops, page stays responsive (manual check)
