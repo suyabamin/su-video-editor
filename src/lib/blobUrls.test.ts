@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  activeBlobUrlCount,
-  createBlobUrl,
-  revokeAllBlobUrls,
-  revokeBlobUrl,
-} from './blobUrls.ts';
+import { activeBlobUrlCount, createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from './blobUrls.ts';
 
 describe('blobUrls lifecycle', () => {
   let counter = 0;

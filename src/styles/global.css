@@ -43,7 +43,10 @@ body,
   margin: 0;
   background: var(--cf-bg);
   color: var(--cf-text);
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
 }
 
 .cf-shell {

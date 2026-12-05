@@ -3,8 +3,7 @@
 export const LARGE_FILE_BYTES = 524288000;
 
 export type ValidationResult =
-  | { ok: true; kind: MediaKind; warning?: string }
-  | { ok: false; error: string };
+  { ok: true; kind: MediaKind; warning?: string } | { ok: false; error: string };
 
 const MIME_TO_KIND: Record<string, MediaKind> = {
   'video/mp4': 'video',

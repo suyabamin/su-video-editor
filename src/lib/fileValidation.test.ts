@@ -61,8 +61,7 @@ describe('validateMediaFile', () => {
   it('rejects unsupported files with a clear message', () => {
     expect(validateMediaFile(makeFile('notes.txt', 'text/plain'))).toEqual({
       ok: false,
-      error:
-        'Unsupported file: notes.txt. Supported: MP4, WebM, MOV, MP3, WAV, M4A, JPG, PNG.',
+      error: 'Unsupported file: notes.txt. Supported: MP4, WebM, MOV, MP3, WAV, M4A, JPG, PNG.',
     });
   });
 
