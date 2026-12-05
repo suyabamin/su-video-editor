@@ -67,3 +67,15 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Preview volume/mute/fade gain calculation and rotation/flip canvas transform
 - [x] Export plan and FFmpeg command support for volume, fades, rotation, and flip
 - [ ] Verify mute, volume slider, fade in/out, rotation, flip, and track lock in browser preview and exported MP4 (manual check)
+
+## Phase 2B
+
+- [x] Clip speed and text fields (`withSpeedDefault`, `withTextDefaults`) and `clipTimelineDuration` / `sourceTimeAt` / `setSpeed`
+- [x] Store actions (`addTextClip`, `setClipSpeed`, `setTextProps`) and speed-aware split/trim/undo
+- [x] Properties panel speed select and text controls, EditToolbar `Add text` button, and Text 1 clip styling
+- [x] Preview `playbackRate` speed sync and canvas text overlay drawing with fade opacity
+- [x] Export plan `TextSegment` scaling, FFmpeg `drawtext`/`setpts`/`atempo` filters, and worker `/font.ttf` + `txt<N>.txt` loading
+- [ ] Add text, edit its text and color, text shows in preview (manual check)
+- [ ] Text shows in exported MP4 at the right time (manual check)
+- [ ] 2x speed clip plays twice as fast in preview and export (manual check)
+- [ ] 0.5x speed clip plays at half speed, with audio pitch kept (manual check)
