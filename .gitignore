@@ -4,6 +4,7 @@ coverage/
 .env
 .env.*
 targets/
+public/ffmpeg/
 *.apk
 *.xapk
 *.zip
