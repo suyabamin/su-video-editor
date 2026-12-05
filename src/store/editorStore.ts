@@ -1,11 +1,16 @@
 ﻿import { create } from 'zustand';
 import {
+  clipDuration,
   clipEnd,
   findOverlap,
   MIN_CLIP_SEC,
   moveClip,
+  rotateClip,
+  setFades,
+  setVolume,
   splitAt,
   timelineEnd,
+  toggleFlip,
   trimLeft,
   trimRight,
 } from '../engine/clipOps.ts';
@@ -209,6 +214,12 @@ export interface EditorState {
   deleteSelectedClip: () => void;
   moveClipTo: (id: ClipId, newStart: number) => void;
   selectClip: (id: ClipId | null) => void;
+  setClipVolume: (id: ClipId, v: number) => void;
+  setClipFades: (id: ClipId, fadeIn: number, fadeOut: number) => void;
+  rotateSelectedClip: (direction: 'cw' | 'ccw') => void;
+  flipSelectedClip: (axis: 'h' | 'v') => void;
+  setTrackMuted: (trackId: TrackId, muted: boolean) => void;
+  setTrackLocked: (trackId: TrackId, locked: boolean) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -520,6 +531,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const clip = state.clips[id];
     if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
 
     const sourceDuration = getEffectiveSourceDuration(state.media[clip.mediaId]);
     const trimmed =
@@ -572,6 +588,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     const clip = state.clips[selectedId];
     if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
 
     const splitResult = splitAt(clip, state.playhead, crypto.randomUUID());
     if (!splitResult) {
@@ -607,6 +628,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!selectedId) return;
     const clip = state.clips[selectedId];
     if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
 
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     const nextClips = { ...state.clips };
@@ -636,6 +662,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const clip = state.clips[id];
     if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
 
     const moved = moveClip(clip, newStart);
     if (moved.startOnTimeline === clip.startOnTimeline) {
@@ -672,6 +703,97 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   selectClip: (id: ClipId | null) => {
     set({ selectedClipId: id, lastAddedClipId: null });
+  },
+
+  setClipVolume: (id: ClipId, v: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const updated = setVolume(clip, v);
+    if ((clip.volume ?? 1) === updated.volume) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setClipFades: (id: ClipId, fadeIn: number, fadeOut: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const updated = setFades(clip, fadeIn, fadeOut, clipDuration(clip));
+    if (
+      (clip.fadeInSec ?? 0) === updated.fadeInSec &&
+      (clip.fadeOutSec ?? 0) === updated.fadeOutSec
+    ) {
+      return;
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  rotateSelectedClip: (direction: 'cw' | 'ccw') => {
+    const state = get();
+    if (!state.selectedClipId) return;
+    const clip = state.clips[state.selectedClipId];
+    if (!clip) return;
+    const updated = rotateClip(clip, direction);
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [clip.id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  flipSelectedClip: (axis: 'h' | 'v') => {
+    const state = get();
+    if (!state.selectedClipId) return;
+    const clip = state.clips[state.selectedClipId];
+    if (!clip) return;
+    const updated = toggleFlip(clip, axis);
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [clip.id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setTrackMuted: (trackId: TrackId, muted: boolean) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || track.muted === muted) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, muted } : t)),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setTrackLocked: (trackId: TrackId, locked: boolean) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || track.locked === locked) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, locked } : t)),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
   },
 
   undo: () => {

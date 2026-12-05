@@ -356,4 +356,79 @@ describe('useEditorStore media import', () => {
     useEditorStore.getState().selectClip(secondClipId);
     expect(useEditorStore.getState().lastAddedClipId).toBeNull();
   });
+
+  it('clamps clip volume and supports undo', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 8 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['a'], 'bgm.mp3', { type: 'audio/mpeg' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'audio-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().setClipVolume(clipId, 5);
+    expect(useEditorStore.getState().clips[clipId].volume).toBe(2);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].volume).toBeUndefined();
+  });
+
+  it('keeps clip fades within clip duration', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 4 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['a'], 'bgm.mp3', { type: 'audio/mpeg' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'audio-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().setClipFades(clipId, 3, 3);
+    const clip = useEditorStore.getState().clips[clipId];
+    expect(clip.fadeInSec).toBeCloseTo(2, 6);
+    expect(clip.fadeOutSec).toBeCloseTo(2, 6);
+  });
+
+  it('cycles rotation on selected clip and restores previous rotation on undo', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 6 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+    useEditorStore.getState().selectClip(clipId);
+
+    useEditorStore.getState().rotateSelectedClip('cw');
+    expect(useEditorStore.getState().clips[clipId].rotation).toBe(90);
+
+    useEditorStore.getState().rotateSelectedClip('cw');
+    expect(useEditorStore.getState().clips[clipId].rotation).toBe(180);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].rotation).toBe(90);
+  });
+
+  it('toggles track mute with undo and rejects trim on locked track', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 10 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().setTrackMuted('video-1', true);
+    expect(useEditorStore.getState().tracks.find((t) => t.id === 'video-1')?.muted).toBe(true);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().tracks.find((t) => t.id === 'video-1')?.muted).toBe(false);
+
+    useEditorStore.getState().setTrackLocked('video-1', true);
+    useEditorStore.getState().trimClip(clipId, 'right', 5);
+    expect(useEditorStore.getState().clips[clipId].outPoint).toBe(10);
+    expect(useEditorStore.getState().editMessages).toEqual(['Video 1 is locked.']);
+  });
 });
