@@ -6,6 +6,13 @@ const CANVAS_WIDTH = 640;
 const CANVAS_HEIGHT = 360;
 const SYNC_THRESHOLD_SEC = 0.05;
 
+function seekMediaElement(el: HTMLMediaElement | null, targetTime: number): void {
+  if (!el) return;
+  if (Math.abs(el.currentTime - targetTime) > SYNC_THRESHOLD_SEC) {
+    el.currentTime = targetTime;
+  }
+}
+
 function drawAudioPlaceholder(canvas: HTMLCanvasElement | null, name: string): void {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -135,16 +142,10 @@ export function PreviewCanvas() {
 
   // Sync user playhead seeks to active video or audio element.
   useEffect(() => {
-    const el =
-      asset?.kind === 'video'
-        ? videoRef.current
-        : asset?.kind === 'audio'
-          ? audioRef.current
-          : null;
-    if (!el) return;
-
-    if (Math.abs(el.currentTime - playhead) > SYNC_THRESHOLD_SEC) {
-      el.currentTime = playhead;
+    if (asset?.kind === 'video') {
+      seekMediaElement(videoRef.current, playhead);
+    } else if (asset?.kind === 'audio') {
+      seekMediaElement(audioRef.current, playhead);
     }
   }, [asset?.id, asset?.kind, playhead]);
 
