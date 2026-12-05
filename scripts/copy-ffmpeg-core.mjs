@@ -28,3 +28,16 @@ for (const fileName of files) {
 }
 
 console.log(`Copied ${files.join(', ')} to ${path.relative(rootDir, targetDir)}`);
+
+const fontPath = path.join(rootDir, 'public', 'fonts', 'font.ttf');
+if (!fs.existsSync(fontPath)) {
+  console.error(
+    'Missing public/fonts/font.ttf. Place Roboto-Regular.ttf there and rename it to font.ttf.',
+  );
+  process.exit(1);
+}
+
+const fontLicensePath = path.join(rootDir, 'public', 'fonts', 'LICENSE.txt');
+if (!fs.existsSync(fontLicensePath)) {
+  console.warn('Warning: public/fonts/LICENSE.txt is missing.');
+}
