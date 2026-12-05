@@ -96,4 +96,83 @@ describe('useEditorStore media import', () => {
     expect(useEditorStore.getState().media).toEqual({});
     expect(activeBlobUrlCount()).toBe(0);
   });
+
+  it('selectMedia sets duration and gives images 10 seconds', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load')
+      .mockResolvedValueOnce({ durationSec: 24.5, width: 1280, height: 720 })
+      .mockResolvedValueOnce({ durationSec: 0, width: 800, height: 600 });
+
+    const videoFile = new File(['v'], 'clip.mp4', { type: 'video/mp4' });
+    const imageFile = new File(['i'], 'still.jpg', { type: 'image/jpeg' });
+    await useEditorStore.getState().importFiles([videoFile, imageFile]);
+
+    const [videoId, imageId] = useEditorStore.getState().mediaOrder;
+    useEditorStore.getState().selectMedia(videoId);
+    expect(useEditorStore.getState().selectedMediaId).toBe(videoId);
+    expect(useEditorStore.getState().timelineDuration).toBe(24.5);
+    expect(useEditorStore.getState().playhead).toBe(0);
+    expect(useEditorStore.getState().isPlaying).toBe(false);
+
+    useEditorStore.getState().setPlayhead(5);
+    useEditorStore.getState().setIsPlaying(true);
+    useEditorStore.getState().selectMedia(imageId);
+    expect(useEditorStore.getState().selectedMediaId).toBe(imageId);
+    expect(useEditorStore.getState().timelineDuration).toBe(10);
+    expect(useEditorStore.getState().playhead).toBe(0);
+    expect(useEditorStore.getState().isPlaying).toBe(false);
+
+    useEditorStore.getState().selectMedia(null);
+    expect(useEditorStore.getState().selectedMediaId).toBeNull();
+    expect(useEditorStore.getState().timelineDuration).toBe(0);
+  });
+
+  it('setPlayhead clamps below 0 and above timelineDuration', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 15 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['a'], 'song.mp3', { type: 'audio/mpeg' })]);
+    const id = useEditorStore.getState().mediaOrder[0];
+    useEditorStore.getState().selectMedia(id);
+
+    useEditorStore.getState().setPlayhead(-4);
+    expect(useEditorStore.getState().playhead).toBe(0);
+
+    useEditorStore.getState().setPlayhead(42);
+    expect(useEditorStore.getState().playhead).toBe(15);
+
+    useEditorStore.getState().setPlayhead(7.5);
+    expect(useEditorStore.getState().playhead).toBe(7.5);
+  });
+
+  it('setZoom clamps between 10 and 200', () => {
+    expect(useEditorStore.getState().zoom).toBe(50);
+
+    useEditorStore.getState().setZoom(2);
+    expect(useEditorStore.getState().zoom).toBe(10);
+
+    useEditorStore.getState().setZoom(500);
+    expect(useEditorStore.getState().zoom).toBe(200);
+
+    useEditorStore.getState().setZoom(120);
+    expect(useEditorStore.getState().zoom).toBe(120);
+  });
+
+  it('removing selected media resets selection, playhead, isPlaying, and duration', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 30 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'video.mp4', { type: 'video/mp4' })]);
+    const id = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().selectMedia(id);
+    useEditorStore.getState().setPlayhead(10);
+    useEditorStore.getState().setIsPlaying(true);
+
+    useEditorStore.getState().removeMedia(id);
+    const state = useEditorStore.getState();
+    expect(state.selectedMediaId).toBeNull();
+    expect(state.playhead).toBe(0);
+    expect(state.isPlaying).toBe(false);
+    expect(state.timelineDuration).toBe(0);
+  });
 });

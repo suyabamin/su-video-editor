@@ -78,10 +78,29 @@ export interface EditorState {
   mediaOrder: MediaId[];
   importErrors: string[];
   importWarnings: string[];
+  selectedMediaId: MediaId | null;
+  playhead: number;
+  isPlaying: boolean;
+  zoom: number;
+  timelineDuration: number;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
   clearImportMessages: () => void;
+  selectMedia: (id: MediaId | null) => void;
+  setPlayhead: (sec: number) => void;
+  setIsPlaying: (v: boolean) => void;
+  setZoom: (z: number) => void;
+}
+
+const DEFAULT_IMAGE_DURATION_SEC = 10;
+const MIN_ZOOM = 10;
+const MAX_ZOOM = 200;
+const DEFAULT_ZOOM = 50;
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, value));
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
@@ -89,6 +108,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   mediaOrder: [],
   importErrors: [],
   importWarnings: [],
+  selectedMediaId: null,
+  playhead: 0,
+  isPlaying: false,
+  zoom: DEFAULT_ZOOM,
+  timelineDuration: 0,
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -160,9 +184,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       const nextMedia = { ...state.media };
       delete nextMedia[id];
+      const wasSelected = state.selectedMediaId === id;
       return {
         media: nextMedia,
         mediaOrder: state.mediaOrder.filter((itemId) => itemId !== id),
+        ...(wasSelected
+          ? {
+              selectedMediaId: null,
+              playhead: 0,
+              isPlaying: false,
+              timelineDuration: 0,
+            }
+          : {}),
       };
     });
   },
@@ -174,6 +207,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       mediaOrder: [],
       importErrors: [],
       importWarnings: [],
+      selectedMediaId: null,
+      playhead: 0,
+      isPlaying: false,
+      zoom: DEFAULT_ZOOM,
+      timelineDuration: 0,
     });
   },
 
@@ -182,5 +220,49 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       importErrors: [],
       importWarnings: [],
     });
+  },
+
+  selectMedia: (id: MediaId | null) => {
+    if (id === null) {
+      set({
+        selectedMediaId: null,
+        playhead: 0,
+        isPlaying: false,
+        timelineDuration: 0,
+      });
+      return;
+    }
+    const asset = get().media[id];
+    if (!asset) {
+      set({
+        selectedMediaId: null,
+        playhead: 0,
+        isPlaying: false,
+        timelineDuration: 0,
+      });
+      return;
+    }
+    const duration =
+      asset.kind === 'image' ? DEFAULT_IMAGE_DURATION_SEC : Math.max(0, asset.durationSec);
+    set({
+      selectedMediaId: id,
+      playhead: 0,
+      isPlaying: false,
+      timelineDuration: duration,
+    });
+  },
+
+  setPlayhead: (sec: number) => {
+    set((state) => ({
+      playhead: clamp(sec, 0, state.timelineDuration),
+    }));
+  },
+
+  setIsPlaying: (v: boolean) => {
+    set({ isPlaying: v });
+  },
+
+  setZoom: (z: number) => {
+    set({ zoom: clamp(z, MIN_ZOOM, MAX_ZOOM) });
   },
 }));
