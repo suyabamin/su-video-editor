@@ -327,4 +327,33 @@ describe('useEditorStore media import', () => {
       'Removed clip.mp4 and its clips from the timeline.',
     );
   });
+
+  it('sets lastAddedClipId and placement message when overlapping clip shifts', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load')
+      .mockResolvedValueOnce({ durationSec: 8 })
+      .mockResolvedValueOnce({ durationSec: 4 });
+    await useEditorStore
+      .getState()
+      .importFiles([
+        new File(['v1'], 'first.mp4', { type: 'video/mp4' }),
+        new File(['v2'], 'second.mp4', { type: 'video/mp4' }),
+      ]);
+    const [m1, m2] = useEditorStore.getState().mediaOrder;
+
+    useEditorStore.getState().addClipToTrack(m1, 'video-1', 0);
+    const firstClipId = useEditorStore.getState().lastAddedClipId;
+    expect(firstClipId).toBeTruthy();
+    expect(useEditorStore.getState().editMessages).toEqual([]);
+
+    useEditorStore.getState().addClipToTrack(m2, 'video-1', 2);
+    const secondClipId = useEditorStore.getState().lastAddedClipId;
+    expect(secondClipId).toBeTruthy();
+    expect(secondClipId).not.toBe(firstClipId);
+    expect(useEditorStore.getState().editMessages).toEqual([
+      'second.mp4 was placed after first.mp4 on Video 1.',
+    ]);
+
+    useEditorStore.getState().selectClip(secondClipId);
+    expect(useEditorStore.getState().lastAddedClipId).toBeNull();
+  });
 });

@@ -192,6 +192,7 @@ export interface EditorState {
   tracks: Track[];
   clips: Record<ClipId, Clip>;
   selectedClipId: ClipId | null;
+  lastAddedClipId: ClipId | null;
   history: HistoryState<TimelineSnapshot>;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
@@ -231,6 +232,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   tracks: createDefaultTracks(),
   clips: {},
   selectedClipId: null,
+  lastAddedClipId: null,
   history: createHistory<TimelineSnapshot>(),
 
   importFiles: async (files: File[]) => {
@@ -350,6 +352,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         clips: nextClips,
         history: nextHistory,
         selectedClipId: nextSelectedClipId,
+        lastAddedClipId: null,
         editMessages: nextEditMessages,
         selectedMediaId: nextSelectedMediaId,
         isPlaying: wasSelectedMedia ? false : curr.isPlaying,
@@ -375,6 +378,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       tracks: createDefaultTracks(),
       clips: {},
       selectedClipId: null,
+      lastAddedClipId: null,
       history: createHistory<TimelineSnapshot>(),
     });
   },
@@ -398,6 +402,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const nextTimelineDuration = computeTimelineDuration(state.clips, state.media, null);
       set({
         selectedMediaId: null,
+        lastAddedClipId: null,
         playhead: 0,
         isPlaying: false,
         timelineDuration: nextTimelineDuration,
@@ -408,6 +413,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextTimelineDuration = computeTimelineDuration(state.clips, state.media, id);
     set({
       selectedMediaId: id,
+      lastAddedClipId: null,
       playhead: 0,
       isPlaying: false,
       timelineDuration: nextTimelineDuration,
@@ -474,10 +480,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const allClips = Object.values(state.clips);
     let overlap = findOverlap(allClips, candidate);
+    let lastOverlap = overlap;
     while (overlap) {
+      lastOverlap = overlap;
       candidate = moveClip(candidate, clipEnd(overlap));
       overlap = findOverlap(allClips, candidate);
     }
+
+    const placementMessages = lastOverlap
+      ? [
+          `${asset.name} was placed after ${state.media[lastOverlap.mediaId]?.name ?? 'existing clip'} on ${track.name}.`,
+        ]
+      : [];
 
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     const nextClips = { ...state.clips, [candidate.id]: candidate };
@@ -495,9 +509,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      lastAddedClipId: candidate.id,
       history: nextHistory,
       timelineDuration: nextTimelineDuration,
-      editMessages: [],
+      editMessages: placementMessages,
     });
   },
 
@@ -540,6 +555,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      lastAddedClipId: null,
       history: nextHistory,
       timelineDuration: nextTimelineDuration,
       playhead: clamp(state.playhead, 0, nextTimelineDuration),
@@ -579,6 +595,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      lastAddedClipId: null,
       history: nextHistory,
       editMessages: [],
     });
@@ -607,6 +624,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       tracks: nextTracks,
       clips: nextClips,
       selectedClipId: null,
+      lastAddedClipId: null,
       history: nextHistory,
       timelineDuration: nextTimelineDuration,
       playhead: clamp(state.playhead, 0, nextTimelineDuration),
@@ -644,6 +662,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      lastAddedClipId: null,
       history: nextHistory,
       timelineDuration: nextTimelineDuration,
       playhead: clamp(state.playhead, 0, nextTimelineDuration),
@@ -652,7 +671,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   selectClip: (id: ClipId | null) => {
-    set({ selectedClipId: id });
+    set({ selectedClipId: id, lastAddedClipId: null });
   },
 
   undo: () => {
@@ -675,6 +694,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clips: nextClips,
       history: result.history,
       selectedClipId: nextSelectedClipId,
+      lastAddedClipId: null,
       timelineDuration: nextTimelineDuration,
       playhead: clamp(state.playhead, 0, nextTimelineDuration),
       editMessages: [],
@@ -701,6 +721,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clips: nextClips,
       history: result.history,
       selectedClipId: nextSelectedClipId,
+      lastAddedClipId: null,
       timelineDuration: nextTimelineDuration,
       playhead: clamp(state.playhead, 0, nextTimelineDuration),
       editMessages: [],
