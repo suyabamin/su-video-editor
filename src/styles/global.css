@@ -5,6 +5,12 @@
   --cf-text: #16181d;
   --cf-muted: #5c6473;
   --cf-btn-bg: #e7eaef;
+  --cf-error-bg: #fdecec;
+  --cf-error-border: #e5a3a3;
+  --cf-error-text: #8c1d18;
+  --cf-warn-bg: #fef7e0;
+  --cf-warn-border: #e6c66b;
+  --cf-warn-text: #6e4e00;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,6 +21,12 @@
     --cf-text: #eef1f6;
     --cf-muted: #9aa3b2;
     --cf-btn-bg: #252a34;
+    --cf-error-bg: #3b1c1c;
+    --cf-error-border: #7a3434;
+    --cf-error-text: #f7b5b5;
+    --cf-warn-bg: #362c14;
+    --cf-warn-border: #785d22;
+    --cf-warn-text: #f5d68a;
   }
 }
 
@@ -31,10 +43,7 @@ body,
   margin: 0;
   background: var(--cf-bg);
   color: var(--cf-text);
-  font-family:
-    system-ui,
-    -apple-system,
-    sans-serif;
+  font-family: system-ui, -apple-system, sans-serif;
 }
 
 .cf-shell {
@@ -96,6 +105,9 @@ body,
 
 .cf-left {
   grid-area: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .cf-preview {
@@ -114,4 +126,122 @@ body,
   margin: 0;
   color: var(--cf-muted);
   font-size: 0.9rem;
+}
+
+.cf-panel-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-panel-header h2 {
+  margin: 0;
+}
+
+.cf-panel-controls {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cf-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  background: var(--cf-btn-bg);
+  color: var(--cf-text);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.cf-dropzone {
+  padding: 10px;
+  border: 1px dashed var(--cf-border);
+  border-radius: 4px;
+  color: var(--cf-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.cf-dropzone-active {
+  border-color: var(--cf-text);
+  color: var(--cf-text);
+}
+
+.cf-import-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-msg {
+  padding: 6px 8px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  font-size: 0.78rem;
+}
+
+.cf-msg-error {
+  background: var(--cf-error-bg);
+  border-color: var(--cf-error-border);
+  color: var(--cf-error-text);
+}
+
+.cf-msg-warning {
+  background: var(--cf-warn-bg);
+  border-color: var(--cf-warn-border);
+  color: var(--cf-warn-text);
+}
+
+.cf-btn-dismiss {
+  align-self: flex-start;
+}
+
+.cf-media-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cf-media-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+}
+
+.cf-media-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.cf-media-name {
+  font-size: 0.84rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-media-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--cf-muted);
+}
+
+.cf-media-remove {
+  padding: 3px 8px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  background: var(--cf-btn-bg);
+  color: var(--cf-text);
+  font-size: 0.75rem;
+  cursor: pointer;
 }
