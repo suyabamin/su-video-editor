@@ -17,6 +17,12 @@ export interface TransitionTransform {
   alpha: number;
 }
 
+export interface FrameEffects {
+  filter: string;
+  glow: number;
+  transition: TransitionTransform;
+}
+
 const NEUTRAL_TRANSFORM: TransitionTransform = {
   dx: 0,
   dy: 0,
@@ -116,4 +122,19 @@ export function computeTransitionState(
   }
   const progress = transitionProgress(localTime, d.transitionInSec);
   return transitionTransform(d.transitionIn, progress, frameW, frameH);
+}
+
+/** Bundle CSS filter, glow opacity, and active transition transform for preview rendering. */
+export function frameEffectsFor(
+  clip: Clip,
+  playhead: number,
+  frameW: number,
+  frameH: number,
+): FrameEffects {
+  const d = withEffectDefaults(clip);
+  return {
+    filter: canvasFilterFor(d),
+    glow: d.glow,
+    transition: computeTransitionState(d, playhead, frameW, frameH),
+  };
 }

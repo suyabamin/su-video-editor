@@ -1,4 +1,6 @@
-﻿export interface FitRect {
+﻿import type { FrameEffects, TransitionTransform } from './effects.ts';
+
+export interface FitRect {
   x: number;
   y: number;
   w: number;
@@ -66,13 +68,47 @@ function getSourceDimensions(source: CanvasImageSource): { width: number; height
   return { width: 0, height: 0 };
 }
 
-/** Clear the canvas, fill black, and draw source fitted inside width x height with transform. */
+function drawFittedPass(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+  drawW: number,
+  drawH: number,
+  rotation: 0 | 90 | 180 | 270,
+  flipH: boolean,
+  flipV: boolean,
+  transition: TransitionTransform | undefined,
+  alpha: number,
+  composite: GlobalCompositeOperation | undefined,
+  filterStr: string | undefined,
+): void {
+  ctx.save();
+  if (composite) {
+    ctx.globalCompositeOperation = composite;
+  }
+  ctx.globalAlpha = alpha;
+  ctx.translate(width / 2 + (transition?.dx ?? 0), height / 2 + (transition?.dy ?? 0));
+  if (transition && transition.scale !== 1) {
+    ctx.scale(transition.scale, transition.scale);
+  }
+  ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+  ctx.rotate((rotation * Math.PI) / 180);
+  if (filterStr && filterStr !== 'none' && 'filter' in ctx) {
+    ctx.filter = filterStr;
+  }
+  ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+}
+
+/** Clear the canvas, fill black, and draw source fitted inside width x height with transform and effects. */
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
   width: number,
   height: number,
   transform?: FrameTransform,
+  effects?: FrameEffects,
 ): void {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#000000';
@@ -90,11 +126,40 @@ export function renderFrame(
 
   const drawW = rotation === 90 || rotation === 270 ? rect.h : rect.w;
   const drawH = rotation === 90 || rotation === 270 ? rect.w : rect.h;
+  const transition = effects?.transition;
+  const baseAlpha = transition?.alpha ?? 1;
 
-  ctx.save();
-  ctx.translate(width / 2, height / 2);
-  ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-  ctx.rotate((rotation * Math.PI) / 180);
-  ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
-  ctx.restore();
+  drawFittedPass(
+    ctx,
+    source,
+    width,
+    height,
+    drawW,
+    drawH,
+    rotation,
+    flipH,
+    flipV,
+    transition,
+    baseAlpha,
+    undefined,
+    effects?.filter,
+  );
+
+  if (effects && effects.glow > 0) {
+    drawFittedPass(
+      ctx,
+      source,
+      width,
+      height,
+      drawW,
+      drawH,
+      rotation,
+      flipH,
+      flipV,
+      transition,
+      baseAlpha * effects.glow,
+      'screen',
+      'blur(12px)',
+    );
+  }
 }

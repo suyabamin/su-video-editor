@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { withClipDefaults, withSpeedDefault, withTextDefaults } from '../../engine/clipDefaults.ts';
 import { clipEnd, clipTimelineDuration, timelineEnd } from '../../engine/clipOps.ts';
+import { frameEffectsFor } from '../../engine/effects.ts';
 import { fontById } from '../../engine/fonts.ts';
 import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
@@ -180,8 +181,12 @@ export function PreviewCanvas() {
     const draw = () => {
       const ctx = canvas.getContext('2d');
       if (!ctx || !img.complete || img.naturalWidth === 0) return;
-      renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
       const state = useEditorStore.getState();
+      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
+      const effects = liveClip
+        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT)
+        : undefined;
+      renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
       drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
     };
 
@@ -224,7 +229,10 @@ export function PreviewCanvas() {
       const transform: FrameTransform | undefined = defaults
         ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
         : undefined;
-      renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform);
+      const effects = liveClip
+        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT)
+        : undefined;
+      renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
       drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
     };
 
