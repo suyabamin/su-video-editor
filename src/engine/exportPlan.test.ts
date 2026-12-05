@@ -402,6 +402,7 @@ describe('buildExportPlan', () => {
         inPoint: 0,
         outPoint: 4,
         text: 'Hello: 100%',
+        fontId: 'tiro-bangla-regular',
         fontSizePct: 10,
         color: '#ff0000',
         xPct: 50,
@@ -431,6 +432,8 @@ describe('buildExportPlan', () => {
     expect(plan720.textSegments).toEqual([
       {
         text: 'Hello: 100%',
+        fontId: 'tiro-bangla-regular',
+        fontFamily: 'CF-tiro-bangla-regular',
         timelineStart: 1,
         timelineEnd: 5,
         fontPx: 72,

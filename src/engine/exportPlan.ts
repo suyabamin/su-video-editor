@@ -1,5 +1,6 @@
 import { withClipDefaults, withSpeedDefault, withTextDefaults } from './clipDefaults.ts';
 import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
+import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from './types.ts';
 
@@ -44,6 +45,8 @@ export interface AudioSegment {
 
 export interface TextSegment {
   text: string;
+  fontId: string;
+  fontFamily: string;
   timelineStart: number;
   timelineEnd: number;
   fontPx: number;
@@ -102,11 +105,14 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           maxDuration = end;
         }
         const defaults = withTextDefaults(clip);
+        const fontEntry = fontById(defaults.fontId);
         const box = textBox(clip, targetResolution.width, targetResolution.height);
         const dur = clipTimelineDuration(clip);
         const faded = setFades(clip, defaults.fadeInSec, defaults.fadeOutSec, dur);
         textSegments.push({
           text: defaults.text,
+          fontId: fontEntry.id,
+          fontFamily: fontEntry.family,
           timelineStart: start,
           timelineEnd: end,
           fontPx: box.fontPx,

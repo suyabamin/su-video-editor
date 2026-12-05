@@ -252,6 +252,8 @@ describe('buildFFmpegCommand', () => {
       textSegments: [
         {
           text: "Secret: '100%' text",
+          fontId: 'roboto-regular',
+          fontFamily: 'CF-roboto-regular',
           timelineStart: 1,
           timelineEnd: 4,
           fontPx: 72,
@@ -263,6 +265,8 @@ describe('buildFFmpegCommand', () => {
         },
         {
           text: 'Plain static text',
+          fontId: 'roboto-regular',
+          fontFamily: 'CF-roboto-regular',
           timelineStart: 4,
           timelineEnd: 6,
           fontPx: 43.2,
