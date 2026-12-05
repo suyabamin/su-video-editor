@@ -4,13 +4,14 @@ import { useEditorStore } from '../../store/editorStore.ts';
 
 export function Transport() {
   const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
+  const clipsCount = useEditorStore((s) => Object.keys(s.clips).length);
   const playhead = useEditorStore((s) => s.playhead);
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const timelineDuration = useEditorStore((s) => s.timelineDuration);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
 
-  const disabled = selectedMediaId === null;
+  const disabled = selectedMediaId === null && clipsCount === 0;
   const clampedPlayhead = Math.min(playhead, timelineDuration);
 
   const handleTogglePlay = () => {

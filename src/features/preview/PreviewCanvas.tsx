@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { clipEnd, timelineEnd } from '../../engine/clipOps.ts';
+import { resolvePreviewSource } from '../../engine/previewMapping.ts';
 import { renderFrame } from '../../engine/renderFrame.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
@@ -13,7 +15,7 @@ function seekMediaElement(el: HTMLMediaElement | null, targetTime: number): void
   }
 }
 
-function drawAudioPlaceholder(canvas: HTMLCanvasElement | null, name: string): void {
+function drawCenteredCanvasText(canvas: HTMLCanvasElement | null, text: string): void {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -24,30 +26,47 @@ function drawAudioPlaceholder(canvas: HTMLCanvasElement | null, name: string): v
   ctx.font = '16px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`Audio: ${name}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+  ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
 }
 
 export function PreviewCanvas() {
   const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
   const media = useEditorStore((s) => s.media);
+  const tracks = useEditorStore((s) => s.tracks);
+  const clips = useEditorStore((s) => s.clips);
   const playhead = useEditorStore((s) => s.playhead);
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
 
-  const asset = selectedMediaId ? media[selectedMediaId] : undefined;
+  const hasClips = Object.keys(clips).length > 0;
+  const previewSource = hasClips ? resolvePreviewSource({ tracks, clips }, playhead) : null;
+  const activeClip = previewSource ? clips[previewSource.clipId] : undefined;
+  const asset = hasClips
+    ? previewSource
+      ? media[previewSource.mediaId]
+      : undefined
+    : selectedMediaId
+      ? media[selectedMediaId]
+      : undefined;
+
+  const targetSourceTime = previewSource ? previewSource.sourceTime : playhead;
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  // Draw audio canvas label when an audio asset is selected.
+  // Draw black placeholder when timeline has clips but none at playhead, or for audio.
   useEffect(() => {
-    if (asset?.kind === 'audio') {
-      drawAudioPlaceholder(canvasRef.current, asset.name);
+    if (hasClips && !previewSource) {
+      drawCenteredCanvasText(canvasRef.current, 'No clip at playhead');
+      return;
     }
-  }, [asset?.id, asset?.kind, asset?.name]);
+    if (asset?.kind === 'audio') {
+      drawCenteredCanvasText(canvasRef.current, `Audio: ${asset.name}`);
+    }
+  }, [hasClips, previewSource, asset?.id, asset?.kind, asset?.name]);
 
   // Draw image frame when an image asset is selected or loaded.
   useEffect(() => {
@@ -89,8 +108,27 @@ export function PreviewCanvas() {
       if (!active) return;
       drawCurrentVideoFrame();
       if (!video.paused && !video.ended) {
-        const currentStorePlayhead = useEditorStore.getState().playhead;
-        if (Math.abs(video.currentTime - currentStorePlayhead) > SYNC_THRESHOLD_SEC) {
+        const state = useEditorStore.getState();
+        const currentClip = activeClip ? state.clips[activeClip.id] : undefined;
+        if (currentClip) {
+          const nextPlayhead =
+            currentClip.startOnTimeline + (video.currentTime - currentClip.inPoint);
+          const endOfClip = clipEnd(currentClip);
+          const maxTimeline = timelineEnd(Object.values(state.clips));
+          if (video.currentTime >= currentClip.outPoint || nextPlayhead >= endOfClip) {
+            if (typeof video.pause === 'function') {
+              video.pause();
+            }
+            if (endOfClip >= maxTimeline) {
+              setPlayhead(endOfClip);
+              setIsPlaying(false);
+            } else {
+              setPlayhead(endOfClip);
+            }
+          } else if (Math.abs(nextPlayhead - state.playhead) > SYNC_THRESHOLD_SEC) {
+            setPlayhead(nextPlayhead);
+          }
+        } else if (Math.abs(video.currentTime - state.playhead) > SYNC_THRESHOLD_SEC) {
           setPlayhead(video.currentTime);
         }
       }
@@ -119,7 +157,34 @@ export function PreviewCanvas() {
         video.pause();
       }
     };
-  }, [asset?.id, asset?.kind, asset?.url, setIsPlaying, setPlayhead]);
+  }, [asset?.id, asset?.kind, asset?.url, activeClip, setIsPlaying, setPlayhead]);
+
+  // Advance playhead over non-video clips or gaps when playing a timeline with clips.
+  useEffect(() => {
+    if (!hasClips || !isPlaying || asset?.kind === 'video') return;
+    let rafId = 0;
+    let lastTime = performance.now();
+    const maxEnd = timelineEnd(Object.values(clips));
+
+    const step = (now: number) => {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      const currPlayhead = useEditorStore.getState().playhead;
+      const next = currPlayhead + dt;
+      if (next >= maxEnd) {
+        setPlayhead(maxEnd);
+        setIsPlaying(false);
+        return;
+      }
+      setPlayhead(next);
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [hasClips, isPlaying, asset?.kind, clips, setIsPlaying, setPlayhead]);
 
   // Sync play/pause state to active video or audio element.
   useEffect(() => {
@@ -143,15 +208,15 @@ export function PreviewCanvas() {
   // Sync user playhead seeks to active video or audio element.
   useEffect(() => {
     if (asset?.kind === 'video') {
-      seekMediaElement(videoRef.current, playhead);
+      seekMediaElement(videoRef.current, targetSourceTime);
     } else if (asset?.kind === 'audio') {
-      seekMediaElement(audioRef.current, playhead);
+      seekMediaElement(audioRef.current, targetSourceTime);
     }
-  }, [asset?.id, asset?.kind, playhead]);
+  }, [asset?.id, asset?.kind, targetSourceTime]);
 
-  // Keep store playhead updated during audio playback.
+  // Keep store playhead updated during audio playback in single-media mode.
   useEffect(() => {
-    if (asset?.kind !== 'audio') return;
+    if (hasClips || asset?.kind !== 'audio') return;
     const audio = audioRef.current;
     if (!audio) return;
 
@@ -174,9 +239,9 @@ export function PreviewCanvas() {
         audio.pause();
       }
     };
-  }, [asset?.id, asset?.kind, setIsPlaying, setPlayhead]);
+  }, [hasClips, asset?.id, asset?.kind, setIsPlaying, setPlayhead]);
 
-  if (!asset) {
+  if (!hasClips && !asset) {
     return <p className="cf-muted">Select media to preview</p>;
   }
 
@@ -188,7 +253,7 @@ export function PreviewCanvas() {
         width={CANVAS_WIDTH}
         height={CANVAS_HEIGHT}
       />
-      {asset.kind === 'video' && (
+      {asset?.kind === 'video' && (
         <video
           ref={videoRef}
           key={asset.id}
@@ -199,10 +264,10 @@ export function PreviewCanvas() {
           hidden
         />
       )}
-      {asset.kind === 'image' && (
+      {asset?.kind === 'image' && (
         <img ref={imageRef} key={asset.id} src={asset.url} alt={asset.name} hidden />
       )}
-      {asset.kind === 'audio' && (
+      {!hasClips && asset?.kind === 'audio' && (
         <audio ref={audioRef} key={asset.id} className="cf-audio-player" src={asset.url} controls />
       )}
     </div>
