@@ -4,11 +4,11 @@ Run these checks after each phase. Mark each item only after testing in the brow
 
 ## Setup
 
-- [ ] `npm install` succeeds with no errors
-- [ ] `npm run dev` opens the app at localhost
-- [ ] `npm run build` succeeds
-- [ ] `npm run typecheck` passes
-- [ ] Privacy test passes (no storage APIs in src/)
+- [x] `npm install` succeeds with no errors
+- [x] `npm run dev` opens the app at localhost
+- [x] `npm run build` succeeds
+- [x] `npm run typecheck` passes
+- [x] Privacy test passes (no storage APIs in src/)
 
 ## Import
 
