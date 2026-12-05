@@ -175,4 +175,156 @@ describe('useEditorStore media import', () => {
     expect(state.isPlaying).toBe(false);
     expect(state.timelineDuration).toBe(0);
   });
+
+  it('adds an image to a video track as a 5s clip and rejects incompatible media', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({
+      durationSec: 0,
+      width: 640,
+      height: 480,
+    });
+    await useEditorStore
+      .getState()
+      .importFiles([
+        new File(['img'], 'pic.png', { type: 'image/png' }),
+        new File(['aud'], 'song.mp3', { type: 'audio/mpeg' }),
+      ]);
+    const [imgId, audId] = useEditorStore.getState().mediaOrder;
+
+    useEditorStore.getState().addClipToTrack(imgId, 'video-1');
+    const clipsAfterAdd = Object.values(useEditorStore.getState().clips);
+    expect(clipsAfterAdd).toHaveLength(1);
+    expect(clipsAfterAdd[0].inPoint).toBe(0);
+    expect(clipsAfterAdd[0].outPoint).toBe(5);
+    expect(clipsAfterAdd[0].startOnTimeline).toBe(0);
+    expect(useEditorStore.getState().timelineDuration).toBe(10);
+
+    // Wrong kind onto track is rejected with editMessages
+    useEditorStore.getState().addClipToTrack(audId, 'video-1');
+    expect(Object.values(useEditorStore.getState().clips)).toHaveLength(1);
+    expect(useEditorStore.getState().editMessages.length).toBeGreaterThan(0);
+
+    useEditorStore.getState().addClipToTrack(imgId, 'text-1');
+    expect(Object.values(useEditorStore.getState().clips)).toHaveLength(1);
+  });
+
+  it('shifts an overlapping added clip to the end of the existing clip', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 8 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 3);
+
+    const track = useEditorStore.getState().tracks.find((t) => t.id === 'video-1')!;
+    expect(track.clipIds).toHaveLength(2);
+    const second = useEditorStore.getState().clips[track.clipIds[1]];
+    expect(second.startOnTimeline).toBe(8);
+  });
+
+  it('splits selected clip at playhead and undoes back to one clip', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 12 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+    useEditorStore.getState().selectClip(clipId);
+    useEditorStore.getState().setPlayhead(4);
+    useEditorStore.getState().splitClipAtPlayhead();
+
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(2);
+
+    useEditorStore.getState().undo();
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(1);
+    expect(useEditorStore.getState().clips[clipId].outPoint).toBe(12);
+  });
+
+  it('trims left and right and supports undo', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 12 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 2);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+
+    useEditorStore.getState().trimClip(clipId, 'left', 4);
+    expect(useEditorStore.getState().clips[clipId].startOnTimeline).toBe(4);
+    expect(useEditorStore.getState().clips[clipId].inPoint).toBe(2);
+
+    useEditorStore.getState().trimClip(clipId, 'right', 9);
+    expect(useEditorStore.getState().clips[clipId].outPoint).toBe(7);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].outPoint).toBe(12);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips[clipId].startOnTimeline).toBe(2);
+    expect(useEditorStore.getState().clips[clipId].inPoint).toBe(0);
+  });
+
+  it('rejects moveClipTo onto an overlapping clip', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 4 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 6);
+    const track = useEditorStore.getState().tracks.find((t) => t.id === 'video-1')!;
+    const secondId = track.clipIds[1];
+
+    useEditorStore.getState().moveClipTo(secondId, 2);
+    expect(useEditorStore.getState().clips[secondId].startOnTimeline).toBe(6);
+    expect(useEditorStore.getState().editMessages.length).toBeGreaterThan(0);
+  });
+
+  it('deletes selected clip, restores on undo, and clears redo after new action', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 6 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    const clipId = Object.keys(useEditorStore.getState().clips)[0];
+    useEditorStore.getState().selectClip(clipId);
+    useEditorStore.getState().deleteSelectedClip();
+
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(0);
+
+    useEditorStore.getState().undo();
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(1);
+
+    useEditorStore.getState().redo();
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(0);
+    expect(useEditorStore.getState().history.future).toHaveLength(0);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.future).toHaveLength(1);
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-2', 0);
+    expect(useEditorStore.getState().history.future).toHaveLength(0);
+  });
+
+  it('removes associated clips when media is removed', async () => {
+    vi.spyOn(mediaMetadataLoader, 'load').mockResolvedValue({ durationSec: 6 });
+    await useEditorStore
+      .getState()
+      .importFiles([new File(['v'], 'clip.mp4', { type: 'video/mp4' })]);
+    const mediaId = useEditorStore.getState().mediaOrder[0];
+
+    useEditorStore.getState().addClipToTrack(mediaId, 'video-1', 0);
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(1);
+
+    useEditorStore.getState().removeMedia(mediaId);
+    expect(Object.keys(useEditorStore.getState().clips)).toHaveLength(0);
+    expect(useEditorStore.getState().editMessages).toContain(
+      'Removed clip.mp4 and its clips from the timeline.',
+    );
+  });
 });

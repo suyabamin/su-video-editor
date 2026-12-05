@@ -1,12 +1,103 @@
 ﻿import { create } from 'zustand';
-import type { MediaAsset, MediaId, MediaKind } from '../engine/types.ts';
+import {
+  clipEnd,
+  findOverlap,
+  MIN_CLIP_SEC,
+  moveClip,
+  splitAt,
+  timelineEnd,
+  trimLeft,
+  trimRight,
+} from '../engine/clipOps.ts';
+import type { Clip, ClipId, MediaAsset, MediaId, MediaKind, Track, TrackId } from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
+import { createHistory, push, redo as redoHistory, undo as undoHistory, type HistoryState } from '../lib/snapshot.ts';
 
 export interface MediaMetadata {
   durationSec: number;
   width?: number;
   height?: number;
+}
+
+export interface TimelineSnapshot {
+  tracks: Track[];
+  clips: Record<ClipId, Clip>;
+}
+
+const DEFAULT_IMAGE_DURATION_SEC = 10;
+const DEFAULT_IMAGE_CLIP_SEC = 5;
+const MIN_TIMELINE_WITH_CLIPS_SEC = 10;
+const IMAGE_SOURCE_MAX_SEC = 3600;
+const MIN_ZOOM = 10;
+const MAX_ZOOM = 200;
+const DEFAULT_ZOOM = 50;
+
+function createDefaultTracks(): Track[] {
+  return [
+    { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: [], muted: false, locked: false },
+    { id: 'video-2', kind: 'video', name: 'Video 2', clipIds: [], muted: false, locked: false },
+    { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: [], muted: false, locked: false },
+    { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: [], muted: false, locked: false },
+    { id: 'text-1', kind: 'text', name: 'Text 1', clipIds: [], muted: false, locked: false },
+  ];
+}
+
+function cloneSnapshot(tracks: Track[], clips: Record<ClipId, Clip>): TimelineSnapshot {
+  const clonedClips: Record<ClipId, Clip> = {};
+  for (const [id, clip] of Object.entries(clips)) {
+    clonedClips[id] = { ...clip };
+  }
+  return {
+    tracks: tracks.map((track) => ({
+      ...track,
+      clipIds: [...track.clipIds],
+    })),
+    clips: clonedClips,
+  };
+}
+
+function sortTrackClipIds(clipIds: ClipId[], clips: Record<ClipId, Clip>): ClipId[] {
+  return [...clipIds].sort((a, b) => {
+    const ca = clips[a];
+    const cb = clips[b];
+    if (!ca || !cb) return 0;
+    return ca.startOnTimeline - cb.startOnTimeline;
+  });
+}
+
+function computeTimelineDuration(
+  clips: Record<ClipId, Clip>,
+  media: Record<MediaId, MediaAsset>,
+  selectedMediaId: MediaId | null,
+): number {
+  const clipList = Object.values(clips);
+  if (clipList.length > 0) {
+    return Math.max(timelineEnd(clipList), MIN_TIMELINE_WITH_CLIPS_SEC);
+  }
+  if (selectedMediaId !== null) {
+    const asset = media[selectedMediaId];
+    if (asset) {
+      return asset.kind === 'image' ? DEFAULT_IMAGE_DURATION_SEC : Math.max(0, asset.durationSec);
+    }
+  }
+  return 0;
+}
+
+function isMediaCompatibleWithTrack(mediaKind: MediaKind, trackKind: Track['kind']): boolean {
+  if (trackKind === 'video') {
+    return mediaKind === 'video' || mediaKind === 'image';
+  }
+  if (trackKind === 'audio') {
+    return mediaKind === 'audio';
+  }
+  return false;
+}
+
+function getEffectiveSourceDuration(asset: MediaAsset | undefined): number {
+  if (!asset) return IMAGE_SOURCE_MAX_SEC;
+  if (asset.kind === 'image') return IMAGE_SOURCE_MAX_SEC;
+  return asset.durationSec > 0 ? asset.durationSec : IMAGE_SOURCE_MAX_SEC;
 }
 
 function loadElementMetadata(file: File, kind: MediaKind): Promise<MediaMetadata> {
@@ -78,25 +169,34 @@ export interface EditorState {
   mediaOrder: MediaId[];
   importErrors: string[];
   importWarnings: string[];
+  editMessages: string[];
   selectedMediaId: MediaId | null;
   playhead: number;
   isPlaying: boolean;
   zoom: number;
   timelineDuration: number;
+  tracks: Track[];
+  clips: Record<ClipId, Clip>;
+  selectedClipId: ClipId | null;
+  history: HistoryState<TimelineSnapshot>;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
   clearImportMessages: () => void;
+  clearEditMessages: () => void;
   selectMedia: (id: MediaId | null) => void;
   setPlayhead: (sec: number) => void;
   setIsPlaying: (v: boolean) => void;
   setZoom: (z: number) => void;
+  addClipToTrack: (mediaId: MediaId, trackId: TrackId, startOnTimeline?: number) => void;
+  trimClip: (id: ClipId, edge: 'left' | 'right', newValue: number) => void;
+  splitClipAtPlayhead: () => void;
+  deleteSelectedClip: () => void;
+  moveClipTo: (id: ClipId, newStart: number) => void;
+  selectClip: (id: ClipId | null) => void;
+  undo: () => void;
+  redo: () => void;
 }
-
-const DEFAULT_IMAGE_DURATION_SEC = 10;
-const MIN_ZOOM = 10;
-const MAX_ZOOM = 200;
-const DEFAULT_ZOOM = 50;
 
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -108,11 +208,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   mediaOrder: [],
   importErrors: [],
   importWarnings: [],
+  editMessages: [],
   selectedMediaId: null,
   playhead: 0,
   isPlaying: false,
   zoom: DEFAULT_ZOOM,
   timelineDuration: 0,
+  tracks: createDefaultTracks(),
+  clips: {},
+  selectedClipId: null,
+  history: createHistory<TimelineSnapshot>(),
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -176,26 +281,66 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   removeMedia: (id: MediaId) => {
-    const asset = get().media[id];
+    const state = get();
+    const asset = state.media[id];
     if (!asset) {
       return;
     }
+
+    const removedClipIds = new Set(
+      Object.values(state.clips)
+        .filter((clip) => clip.mediaId === id)
+        .map((clip) => clip.id),
+    );
+
     revokeBlobUrl(asset.url);
-    set((state) => {
-      const nextMedia = { ...state.media };
+
+    set((curr) => {
+      const nextMedia = { ...curr.media };
       delete nextMedia[id];
-      const wasSelected = state.selectedMediaId === id;
+
+      let nextHistory = curr.history;
+      let nextTracks = curr.tracks;
+      let nextClips = curr.clips;
+      let nextSelectedClipId = curr.selectedClipId;
+      let nextEditMessages = curr.editMessages;
+
+      if (removedClipIds.size > 0) {
+        nextHistory = push(curr.history, cloneSnapshot(curr.tracks, curr.clips));
+        nextClips = { ...curr.clips };
+        for (const clipId of removedClipIds) {
+          delete nextClips[clipId];
+        }
+        nextTracks = curr.tracks.map((track) => ({
+          ...track,
+          clipIds: track.clipIds.filter((cid) => !removedClipIds.has(cid)),
+        }));
+        if (nextSelectedClipId && removedClipIds.has(nextSelectedClipId)) {
+          nextSelectedClipId = null;
+        }
+        nextEditMessages = [`Removed ${asset.name} and its clips from the timeline.`];
+      }
+
+      const wasSelectedMedia = curr.selectedMediaId === id;
+      const nextSelectedMediaId = wasSelectedMedia ? null : curr.selectedMediaId;
+      const nextTimelineDuration = computeTimelineDuration(
+        nextClips,
+        nextMedia,
+        nextSelectedMediaId,
+      );
+
       return {
         media: nextMedia,
-        mediaOrder: state.mediaOrder.filter((itemId) => itemId !== id),
-        ...(wasSelected
-          ? {
-              selectedMediaId: null,
-              playhead: 0,
-              isPlaying: false,
-              timelineDuration: 0,
-            }
-          : {}),
+        mediaOrder: curr.mediaOrder.filter((itemId) => itemId !== id),
+        tracks: nextTracks,
+        clips: nextClips,
+        history: nextHistory,
+        selectedClipId: nextSelectedClipId,
+        editMessages: nextEditMessages,
+        selectedMediaId: nextSelectedMediaId,
+        isPlaying: wasSelectedMedia ? false : curr.isPlaying,
+        timelineDuration: nextTimelineDuration,
+        playhead: wasSelectedMedia ? 0 : clamp(curr.playhead, 0, nextTimelineDuration),
       };
     });
   },
@@ -207,11 +352,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       mediaOrder: [],
       importErrors: [],
       importWarnings: [],
+      editMessages: [],
       selectedMediaId: null,
       playhead: 0,
       isPlaying: false,
       zoom: DEFAULT_ZOOM,
       timelineDuration: 0,
+      tracks: createDefaultTracks(),
+      clips: {},
+      selectedClipId: null,
+      history: createHistory<TimelineSnapshot>(),
     });
   },
 
@@ -222,33 +372,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+  clearEditMessages: () => {
+    set({
+      editMessages: [],
+    });
+  },
+
   selectMedia: (id: MediaId | null) => {
-    if (id === null) {
+    const state = get();
+    if (id === null || !state.media[id]) {
+      const nextTimelineDuration = computeTimelineDuration(state.clips, state.media, null);
       set({
         selectedMediaId: null,
         playhead: 0,
         isPlaying: false,
-        timelineDuration: 0,
+        timelineDuration: nextTimelineDuration,
       });
       return;
     }
-    const asset = get().media[id];
-    if (!asset) {
-      set({
-        selectedMediaId: null,
-        playhead: 0,
-        isPlaying: false,
-        timelineDuration: 0,
-      });
-      return;
-    }
-    const duration =
-      asset.kind === 'image' ? DEFAULT_IMAGE_DURATION_SEC : Math.max(0, asset.durationSec);
+
+    const nextTimelineDuration = computeTimelineDuration(state.clips, state.media, id);
     set({
       selectedMediaId: id,
       playhead: 0,
       isPlaying: false,
-      timelineDuration: duration,
+      timelineDuration: nextTimelineDuration,
     });
   },
 
@@ -264,5 +412,284 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setZoom: (z: number) => {
     set({ zoom: clamp(z, MIN_ZOOM, MAX_ZOOM) });
+  },
+
+  addClipToTrack: (mediaId: MediaId, trackId: TrackId, startOnTimeline?: number) => {
+    const state = get();
+    const asset = state.media[mediaId];
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!asset || !track) {
+      set({ editMessages: ['Media or target track not found.'] });
+      return;
+    }
+
+    if (!isMediaCompatibleWithTrack(asset.kind, track.kind)) {
+      set({
+        editMessages: [`Cannot place ${asset.kind} media on a ${track.kind} track.`],
+      });
+      return;
+    }
+
+    const outPoint =
+      asset.kind === 'image'
+        ? DEFAULT_IMAGE_CLIP_SEC
+        : asset.durationSec > MIN_CLIP_SEC
+          ? asset.durationSec
+          : DEFAULT_IMAGE_CLIP_SEC;
+
+    let initialStart = startOnTimeline;
+    if (initialStart === undefined) {
+      let trackMaxEnd = 0;
+      for (const cid of track.clipIds) {
+        const existing = state.clips[cid];
+        if (existing) {
+          trackMaxEnd = Math.max(trackMaxEnd, clipEnd(existing));
+        }
+      }
+      initialStart = trackMaxEnd;
+    }
+
+    let candidate: Clip = {
+      id: crypto.randomUUID(),
+      mediaId,
+      trackId,
+      startOnTimeline: Math.max(0, initialStart),
+      inPoint: 0,
+      outPoint,
+    };
+
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, candidate);
+    while (overlap) {
+      candidate = moveClip(candidate, clipEnd(overlap));
+      overlap = findOverlap(allClips, candidate);
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [candidate.id]: candidate };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === trackId
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, candidate.id], nextClips) }
+        : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      editMessages: [],
+    });
+  },
+
+  trimClip: (id: ClipId, edge: 'left' | 'right', newValue: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+
+    const sourceDuration = getEffectiveSourceDuration(state.media[clip.mediaId]);
+    const trimmed =
+      edge === 'left'
+        ? trimLeft(clip, newValue, sourceDuration)
+        : trimRight(clip, newValue, sourceDuration);
+
+    if (
+      trimmed.startOnTimeline === clip.startOnTimeline &&
+      trimmed.inPoint === clip.inPoint &&
+      trimmed.outPoint === clip.outPoint
+    ) {
+      return;
+    }
+
+    const overlap = findOverlap(Object.values(state.clips), trimmed, id);
+    if (overlap) {
+      set({ editMessages: ['Trimmed clip cannot overlap another clip on the same track.'] });
+      return;
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [id]: trimmed };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips) } : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
+  },
+
+  splitClipAtPlayhead: () => {
+    const state = get();
+    const selectedId = state.selectedClipId;
+    if (!selectedId) {
+      set({ editMessages: ['Select a clip to split.'] });
+      return;
+    }
+    const clip = state.clips[selectedId];
+    if (!clip) return;
+
+    const splitResult = splitAt(clip, state.playhead, crypto.randomUUID());
+    if (!splitResult) {
+      set({ editMessages: ['Playhead must be inside the selected clip to split.'] });
+      return;
+    }
+
+    const [left, right] = splitResult;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = {
+      ...state.clips,
+      [left.id]: left,
+      [right.id]: right,
+    };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, right.id], nextClips) }
+        : t,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: nextHistory,
+      editMessages: [],
+    });
+  },
+
+  deleteSelectedClip: () => {
+    const state = get();
+    const selectedId = state.selectedClipId;
+    if (!selectedId) return;
+    const clip = state.clips[selectedId];
+    if (!clip) return;
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips };
+    delete nextClips[selectedId];
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId ? { ...t, clipIds: t.clipIds.filter((cid) => cid !== selectedId) } : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: null,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
+  },
+
+  moveClipTo: (id: ClipId, newStart: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+
+    const moved = moveClip(clip, newStart);
+    if (moved.startOnTimeline === clip.startOnTimeline) {
+      return;
+    }
+
+    const overlap = findOverlap(Object.values(state.clips), moved, id);
+    if (overlap) {
+      set({ editMessages: ['Cannot move clip onto an existing clip on the same track.'] });
+      return;
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [id]: moved };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips) } : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
+  },
+
+  selectClip: (id: ClipId | null) => {
+    set({ selectedClipId: id });
+  },
+
+  undo: () => {
+    const state = get();
+    const result = undoHistory(state.history, cloneSnapshot(state.tracks, state.clips));
+    if (!result) return;
+
+    const nextClips = result.value.clips;
+    const nextTracks = result.value.tracks;
+    const nextSelectedClipId =
+      state.selectedClipId && nextClips[state.selectedClipId] ? state.selectedClipId : null;
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: result.history,
+      selectedClipId: nextSelectedClipId,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
+  },
+
+  redo: () => {
+    const state = get();
+    const result = redoHistory(state.history, cloneSnapshot(state.tracks, state.clips));
+    if (!result) return;
+
+    const nextClips = result.value.clips;
+    const nextTracks = result.value.tracks;
+    const nextSelectedClipId =
+      state.selectedClipId && nextClips[state.selectedClipId] ? state.selectedClipId : null;
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      history: result.history,
+      selectedClipId: nextSelectedClipId,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
   },
 }));
