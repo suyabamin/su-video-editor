@@ -1,10 +1,11 @@
-import { EXPORT_FPS, type ExportPlan } from './exportPlan.ts';
+import { EXPORT_FPS, type ExportPlan, type VideoSegment } from './exportPlan.ts';
 import type { MediaId } from './types.ts';
 
 export interface FFmpegInputFile {
   name: string;
   mediaId: MediaId;
   sourceUrl: string;
+  kind?: 'video' | 'image' | 'audio';
 }
 
 export interface FFmpegCommandSpec {
@@ -13,13 +14,40 @@ export interface FFmpegCommandSpec {
   outputName: 'out.mp4';
 }
 
+interface VideoInputEntry {
+  name: string;
+  streamIdx: number;
+  segment: VideoSegment;
+}
+
 function formatSeconds(sec: number): string {
   const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
   return Number(safe.toFixed(3)).toString();
 }
 
+function findMatchingVideoEntry(
+  entries: VideoInputEntry[],
+  mediaId: MediaId,
+  timelineStart: number,
+  timelineEnd: number,
+  sourceIn: number,
+): VideoInputEntry | undefined {
+  return (
+    entries.find(
+      (e) =>
+        e.segment.mediaId === mediaId &&
+        e.segment.timelineStart === timelineStart &&
+        e.segment.timelineEnd === timelineEnd &&
+        e.segment.sourceIn === sourceIn,
+    ) ?? entries.find((e) => e.segment.mediaId === mediaId)
+  );
+}
+
 /** Build pure FFmpeg arguments and input file mappings from an ExportPlan. */
-export function buildFFmpegCommand(plan: ExportPlan): FFmpegCommandSpec {
+export function buildFFmpegCommand(
+  plan: ExportPlan,
+  hasAudioInputNames?: Set<string>,
+): FFmpegCommandSpec {
   const duration = Math.max(0.1, plan.duration);
   const durationStr = formatSeconds(duration);
   const { width, height } = plan.resolution;
@@ -38,19 +66,24 @@ export function buildFFmpegCommand(plan: ExportPlan): FFmpegCommandSpec {
 
   // Inputs 1..V: video and image segments (Video 1 then Video 2).
   let nextFileIdx = 0;
+  let nextStreamIdx = 1;
   let currentVideoLabel = '0:v';
+  const videoEntries: VideoInputEntry[] = [];
 
   for (let i = 0; i < plan.videoSegments.length; i += 1) {
     const seg = plan.videoSegments[i];
     const fileName = `in.${nextFileIdx}`;
-    const streamIdx = 1 + i;
+    const streamIdx = nextStreamIdx;
     nextFileIdx += 1;
+    nextStreamIdx += 1;
 
     inputs.push({
       name: fileName,
       mediaId: seg.mediaId,
       sourceUrl: seg.sourceUrl,
+      kind: seg.kind,
     });
+    videoEntries.push({ name: fileName, streamIdx, segment: seg });
 
     const segDur = Math.max(0.01, seg.timelineEnd - seg.timelineStart);
     const segDurStr = formatSeconds(segDur);
@@ -81,36 +114,64 @@ export function buildFFmpegCommand(plan: ExportPlan): FFmpegCommandSpec {
     currentVideoLabel = 'vout';
   }
 
-  // Audio inputs or silent fallback.
-  if (plan.audioSegments.length > 0) {
-    const audioLabels: string[] = [];
-    for (let j = 0; j < plan.audioSegments.length; j += 1) {
-      const aseg = plan.audioSegments[j];
-      const fileName = `in.${nextFileIdx}`;
-      const streamIdx = 1 + plan.videoSegments.length + j;
-      nextFileIdx += 1;
+  // Audio segments: reuse video input for embedded audio or register standalone audio input.
+  const audioLabels: string[] = [];
 
+  for (const aseg of plan.audioSegments) {
+    let inputName: string;
+    let streamIdx: number;
+    let isStandalone = false;
+
+    if (aseg.fromVideoClipId !== undefined) {
+      const matched = findMatchingVideoEntry(
+        videoEntries,
+        aseg.mediaId,
+        aseg.timelineStart,
+        aseg.timelineEnd,
+        aseg.sourceIn,
+      );
+      if (!matched) continue;
+      inputName = matched.name;
+      streamIdx = matched.streamIdx;
+    } else {
+      isStandalone = true;
+      inputName = `in.${nextFileIdx}`;
+      nextFileIdx += 1;
       inputs.push({
-        name: fileName,
+        name: inputName,
         mediaId: aseg.mediaId,
         sourceUrl: aseg.sourceUrl,
+        kind: 'audio',
       });
-      args.push('-i', fileName);
-
-      const segDur = Math.max(0.01, aseg.timelineEnd - aseg.timelineStart);
-      const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
-      const label = `a${j}`;
-      filters.push(
-        `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(segDur)},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs}[${label}]`,
-      );
-      audioLabels.push(`[${label}]`);
+      streamIdx = nextStreamIdx;
     }
 
+    const isAudioCapable =
+      hasAudioInputNames === undefined || hasAudioInputNames.has(inputName);
+    if (!isAudioCapable) {
+      continue;
+    }
+
+    if (isStandalone) {
+      nextStreamIdx += 1;
+      args.push('-i', inputName);
+    }
+
+    const segDur = Math.max(0.01, aseg.timelineEnd - aseg.timelineStart);
+    const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
+    const label = `a${audioLabels.length}`;
     filters.push(
-      `${audioLabels.join('')}amix=inputs=${plan.audioSegments.length}:duration=longest:normalize=0,apad,atrim=0:${durationStr}[aout]`,
+      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(segDur)},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs}[${label}]`,
+    );
+    audioLabels.push(`[${label}]`);
+  }
+
+  if (audioLabels.length > 0) {
+    filters.push(
+      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,apad,atrim=0:${durationStr}[aout]`,
     );
   } else {
-    const silentStreamIdx = 1 + plan.videoSegments.length;
+    const silentStreamIdx = nextStreamIdx;
     args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
     filters.push(`[${silentStreamIdx}:a]atrim=0:${durationStr},asetpts=PTS-STARTPTS[aout]`);
   }
