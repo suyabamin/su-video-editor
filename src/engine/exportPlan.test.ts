@@ -110,6 +110,10 @@ describe('buildExportPlan', () => {
         timelineEnd: 6,
         sourceIn: 2,
         fromVideoClipId: 'c1',
+        volume: 1,
+        fadeInSec: 0,
+        fadeOutSec: 0,
+        clipDuration: 6,
       },
     ]);
     expect(result.videoSegments).toEqual([
@@ -120,6 +124,9 @@ describe('buildExportPlan', () => {
         timelineStart: 0,
         timelineEnd: 6,
         sourceIn: 2,
+        rotation: 0,
+        flipH: false,
+        flipV: false,
       },
       {
         mediaId: 'img1',
@@ -128,6 +135,9 @@ describe('buildExportPlan', () => {
         timelineStart: 3,
         timelineEnd: 8,
         sourceIn: 0,
+        rotation: 0,
+        flipH: false,
+        flipV: false,
       },
     ]);
     expect(result.duration).toBe(8);
@@ -249,6 +259,93 @@ describe('buildExportPlan', () => {
         timelineStart: 1,
         timelineEnd: 8,
         sourceIn: 0,
+        volume: 1,
+        fadeInSec: 0,
+        fadeOutSec: 0,
+        clipDuration: 7,
+      },
+    ]);
+  });
+
+  it('propagates volume, fades, rotation, and flip into export segments', () => {
+    const tracks: Track[] = [
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['c2'],
+        muted: false,
+        locked: false,
+      },
+    ];
+    const clips: Record<string, Clip> = {
+      c1: {
+        id: 'c1',
+        mediaId: 'v1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 1,
+        outPoint: 6,
+        volume: 1.5,
+        fadeInSec: 0.5,
+        fadeOutSec: 1,
+        rotation: 90,
+        flipH: true,
+        flipV: false,
+      },
+      c2: {
+        id: 'c2',
+        mediaId: 'a1',
+        trackId: 'audio-1',
+        startOnTimeline: 2,
+        inPoint: 0,
+        outPoint: 8,
+        volume: 0.6,
+        fadeInSec: 1.25,
+        fadeOutSec: 0,
+      },
+    };
+
+    const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.videoSegments[0]).toMatchObject({
+      rotation: 90,
+      flipH: true,
+      flipV: false,
+    });
+    expect(result.audioSegments).toEqual([
+      {
+        mediaId: 'v1',
+        sourceUrl: 'blob:v1',
+        timelineStart: 0,
+        timelineEnd: 5,
+        sourceIn: 1,
+        fromVideoClipId: 'c1',
+        volume: 1.5,
+        fadeInSec: 0.5,
+        fadeOutSec: 1,
+        clipDuration: 5,
+      },
+      {
+        mediaId: 'a1',
+        sourceUrl: 'blob:a1',
+        timelineStart: 2,
+        timelineEnd: 10,
+        sourceIn: 0,
+        volume: 0.6,
+        fadeInSec: 1.25,
+        fadeOutSec: 0,
+        clipDuration: 8,
       },
     ]);
   });

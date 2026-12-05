@@ -1,4 +1,5 @@
-import { clipEnd } from './clipOps.ts';
+import { withClipDefaults } from './clipDefaults.ts';
+import { clipDuration, clipEnd } from './clipOps.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from './types.ts';
 
 export type ExportResolution = { width: number; height: number };
@@ -20,6 +21,9 @@ export interface VideoSegment {
   timelineStart: number;
   timelineEnd: number;
   sourceIn: number;
+  rotation?: 0 | 90 | 180 | 270;
+  flipH?: boolean;
+  flipV?: boolean;
 }
 
 export interface AudioSegment {
@@ -29,6 +33,10 @@ export interface AudioSegment {
   timelineEnd: number;
   sourceIn: number;
   fromVideoClipId?: ClipId;
+  volume?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+  clipDuration?: number;
 }
 
 export interface ExportPlan {
@@ -82,6 +90,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
         continue;
       }
 
+      const normalized = withClipDefaults(clip);
+      const dur = clipDuration(clip);
       const start = clip.startOnTimeline;
       const end = clipEnd(clip);
       if (end > maxDuration) {
@@ -96,6 +106,9 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           timelineStart: start,
           timelineEnd: end,
           sourceIn: asset.kind === 'image' ? 0 : clip.inPoint,
+          rotation: normalized.rotation,
+          flipH: normalized.flipH,
+          flipV: normalized.flipV,
         });
         if (asset.kind === 'video') {
           audioSegments.push({
@@ -105,6 +118,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             timelineEnd: end,
             sourceIn: clip.inPoint,
             fromVideoClipId: clip.id,
+            volume: normalized.volume,
+            fadeInSec: normalized.fadeInSec,
+            fadeOutSec: normalized.fadeOutSec,
+            clipDuration: dur,
           });
         }
       } else if (track.kind === 'audio' && asset.kind === 'audio') {
@@ -114,6 +131,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           timelineStart: start,
           timelineEnd: end,
           sourceIn: clip.inPoint,
+          volume: normalized.volume,
+          fadeInSec: normalized.fadeInSec,
+          fadeOutSec: normalized.fadeOutSec,
+          clipDuration: dur,
         });
       }
     }

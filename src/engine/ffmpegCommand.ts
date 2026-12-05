@@ -1,4 +1,9 @@
-import { EXPORT_FPS, type ExportPlan, type VideoSegment } from './exportPlan.ts';
+import {
+  EXPORT_FPS,
+  type AudioSegment,
+  type ExportPlan,
+  type VideoSegment,
+} from './exportPlan.ts';
 import type { MediaId } from './types.ts';
 
 export interface FFmpegInputFile {
@@ -23,6 +28,43 @@ interface VideoInputEntry {
 function formatSeconds(sec: number): string {
   const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
   return Number(safe.toFixed(3)).toString();
+}
+
+function buildVideoTransformFilters(seg: VideoSegment): string[] {
+  const ops: string[] = [];
+  if (seg.rotation === 90) {
+    ops.push('transpose=1');
+  } else if (seg.rotation === 180) {
+    ops.push('transpose=1', 'transpose=1');
+  } else if (seg.rotation === 270) {
+    ops.push('transpose=2');
+  }
+  if (seg.flipH) {
+    ops.push('hflip');
+  }
+  if (seg.flipV) {
+    ops.push('vflip');
+  }
+  return ops;
+}
+
+function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[] {
+  const volume =
+    aseg.volume !== undefined && Number.isFinite(aseg.volume)
+      ? Math.max(0, Math.min(2, aseg.volume))
+      : 1;
+  const ops: string[] = [`volume=${formatSeconds(volume)}`];
+  const clipDur = aseg.clipDuration !== undefined && aseg.clipDuration > 0 ? aseg.clipDuration : segDur;
+  const fadeIn = Math.max(0, Math.min(aseg.fadeInSec ?? 0, clipDur));
+  const fadeOut = Math.max(0, Math.min(aseg.fadeOutSec ?? 0, clipDur));
+  if (fadeIn > 0) {
+    ops.push(`afade=t=in:st=0:d=${formatSeconds(fadeIn)}`);
+  }
+  if (fadeOut > 0) {
+    const fadeOutStart = Math.max(0, clipDur - fadeOut);
+    ops.push(`afade=t=out:st=${formatSeconds(fadeOutStart)}:d=${formatSeconds(fadeOut)}`);
+  }
+  return ops;
 }
 
 function findMatchingVideoEntry(
@@ -90,15 +132,22 @@ export function buildFFmpegCommand(
     const startStr = formatSeconds(seg.timelineStart);
     const endStr = formatSeconds(seg.timelineEnd);
 
+    const transformOps = buildVideoTransformFilters(seg);
+    const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+    const videoTail = [
+      `setpts=PTS-STARTPTS+${startStr}/TB`,
+      `fps=${EXPORT_FPS}`,
+      ...transformOps,
+      scalePad,
+    ].join(',');
+
     if (seg.kind === 'image') {
       args.push('-loop', '1', '-t', segDurStr, '-i', fileName);
-      filters.push(
-        `[${streamIdx}:v]setpts=PTS-STARTPTS+${startStr}/TB,fps=${EXPORT_FPS},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v${i}]`,
-      );
+      filters.push(`[${streamIdx}:v]${videoTail}[v${i}]`);
     } else {
       args.push('-i', fileName);
       filters.push(
-        `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${segDurStr},setpts=PTS-STARTPTS+${startStr}/TB,fps=${EXPORT_FPS},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v${i}]`,
+        `[${streamIdx}:v]trim=start=${formatSeconds(seg.sourceIn)}:duration=${segDurStr},${videoTail}[v${i}]`,
       );
     }
 
@@ -158,9 +207,10 @@ export function buildFFmpegCommand(
 
     const segDur = Math.max(0.01, aseg.timelineEnd - aseg.timelineStart);
     const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
+    const audioOps = buildAudioTransformFilters(aseg, segDur).join(',');
     const label = `a${audioLabels.length}`;
     filters.push(
-      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(segDur)},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs}[${label}]`,
+      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(segDur)},asetpts=PTS-STARTPTS,${audioOps},adelay=${delayMs}|${delayMs}[${label}]`,
     );
     audioLabels.push(`[${label}]`);
   }

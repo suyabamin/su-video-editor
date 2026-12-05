@@ -129,7 +129,7 @@ describe('buildFFmpegCommand', () => {
     const cmdPartial = buildFFmpegCommand(plan, new Set(['in.0']));
     const joinedPartial = cmdPartial.args.join(' ');
     expect(joinedPartial).toContain(
-      '[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,adelay=2000|2000[a0]',
+      '[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,volume=1,adelay=2000|2000[a0]',
     );
     expect(joinedPartial).not.toContain('[2:a]');
     expect(joinedPartial).toContain('amix=inputs=1:duration=longest:normalize=0');
@@ -141,5 +141,105 @@ describe('buildFFmpegCommand', () => {
     expect(joinedSilent).toContain('anullsrc=channel_layout=stereo:sample_rate=44100');
     expect(joinedSilent).not.toContain('amix=');
     expect(cmdSilent.args[cmdSilent.args.length - 1]).toBe('out.mp4');
+  });
+
+  it('applies volume and afade filters when non-zero and omits fades when zero', () => {
+    const plan: ExportPlan = {
+      duration: 8,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [],
+      audioSegments: [
+        {
+          mediaId: 'a1',
+          sourceUrl: 'blob:a1',
+          timelineStart: 0,
+          timelineEnd: 6,
+          sourceIn: 0,
+          volume: 1.5,
+          fadeInSec: 1,
+          fadeOutSec: 2,
+          clipDuration: 6,
+        },
+        {
+          mediaId: 'a2',
+          sourceUrl: 'blob:a2',
+          timelineStart: 2,
+          timelineEnd: 6,
+          sourceIn: 0,
+          volume: 0.75,
+          fadeInSec: 0,
+          fadeOutSec: 0,
+          clipDuration: 4,
+        },
+      ],
+      warnings: [],
+    };
+
+    const cmd = buildFFmpegCommand(plan);
+    const joined = cmd.args.join(' ');
+    expect(joined).toContain(
+      '[1:a]atrim=start=0:duration=6,asetpts=PTS-STARTPTS,volume=1.5,afade=t=in:st=0:d=1,afade=t=out:st=4:d=2,adelay=0|0[a0]',
+    );
+    expect(joined).toContain(
+      '[2:a]atrim=start=0:duration=4,asetpts=PTS-STARTPTS,volume=0.75,adelay=2000|2000[a1]',
+    );
+    expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
+  });
+
+  it('applies transpose and flip before scale for rotated/flipped clips and omits transpose at 0 deg', () => {
+    const plan: ExportPlan = {
+      duration: 10,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          kind: 'video',
+          timelineStart: 0,
+          timelineEnd: 4,
+          sourceIn: 0,
+          rotation: 90,
+          flipH: true,
+          flipV: false,
+        },
+        {
+          mediaId: 'img1',
+          sourceUrl: 'blob:img1',
+          kind: 'image',
+          timelineStart: 4,
+          timelineEnd: 8,
+          sourceIn: 0,
+          rotation: 270,
+          flipH: false,
+          flipV: true,
+        },
+        {
+          mediaId: 'v2',
+          sourceUrl: 'blob:v2',
+          kind: 'video',
+          timelineStart: 8,
+          timelineEnd: 10,
+          sourceIn: 0,
+          rotation: 0,
+          flipH: false,
+          flipV: false,
+        },
+      ],
+      audioSegments: [],
+      warnings: [],
+    };
+
+    const cmd = buildFFmpegCommand(plan);
+    const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
+    const parts = filterArg.split(';');
+    const v0 = parts.find((p) => p.startsWith('[1:v]'));
+    const v1 = parts.find((p) => p.startsWith('[2:v]'));
+    const v2 = parts.find((p) => p.startsWith('[3:v]'));
+
+    expect(v0).toContain('fps=30,transpose=1,hflip,scale=1280:720');
+    expect(v1).toContain('fps=30,transpose=2,vflip,scale=1280:720');
+    expect(v2).toContain('fps=30,scale=1280:720');
+    expect(v2).not.toContain('transpose');
+    expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
 });
