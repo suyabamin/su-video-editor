@@ -4,10 +4,15 @@ import {
   clipAtTime,
   clipDuration,
   clipEnd,
+  fadeGain,
   findOverlap,
   moveClip,
+  rotateClip,
+  setFades,
+  setVolume,
   splitAt,
   timelineEnd,
+  toggleFlip,
   trimLeft,
   trimRight,
 } from './clipOps.ts';
@@ -96,5 +101,67 @@ describe('clipOps', () => {
     // Adjacent back-to-back clips do not overlap
     const adjacent: Clip = { ...baseClip, id: 'c4', startOnTimeline: 14, inPoint: 0, outPoint: 2 };
     expect(findOverlap([other], adjacent)).toBeUndefined();
+  });
+
+  it('clamps volume to [0, 2]', () => {
+    expect(setVolume(baseClip, -0.5).volume).toBe(0);
+    expect(setVolume(baseClip, 3.5).volume).toBe(2);
+    expect(setVolume(baseClip, 1.25).volume).toBe(1.25);
+  });
+
+  it('scales fadeIn and fadeOut proportionally when they exceed duration', () => {
+    const fitted = setFades(baseClip, 3, 2, 10);
+    expect(fitted.fadeInSec).toBe(3);
+    expect(fitted.fadeOutSec).toBe(2);
+
+    const scaled = setFades(baseClip, 6, 4, 5);
+    expect(scaled.fadeInSec).toBeCloseTo(3, 6);
+    expect(scaled.fadeOutSec).toBeCloseTo(2, 6);
+    expect((scaled.fadeInSec ?? 0) + (scaled.fadeOutSec ?? 0)).toBeCloseTo(5, 6);
+  });
+
+  it('cycles rotation through 0, 90, 180, 270 in both directions', () => {
+    let c = baseClip;
+    c = rotateClip(c, 'cw');
+    expect(c.rotation).toBe(90);
+    c = rotateClip(c, 'cw');
+    expect(c.rotation).toBe(180);
+    c = rotateClip(c, 'cw');
+    expect(c.rotation).toBe(270);
+    c = rotateClip(c, 'cw');
+    expect(c.rotation).toBe(0);
+
+    c = rotateClip(c, 'ccw');
+    expect(c.rotation).toBe(270);
+    c = rotateClip(c, 'ccw');
+    expect(c.rotation).toBe(180);
+    c = rotateClip(c, 'ccw');
+    expect(c.rotation).toBe(90);
+    c = rotateClip(c, 'ccw');
+    expect(c.rotation).toBe(0);
+  });
+
+  it('toggles only the requested flip axis', () => {
+    const flippedH = toggleFlip(baseClip, 'h');
+    expect(flippedH.flipH).toBe(true);
+    expect(flippedH.flipV).toBeFalsy();
+
+    const flippedBoth = toggleFlip(flippedH, 'v');
+    expect(flippedBoth.flipH).toBe(true);
+    expect(flippedBoth.flipV).toBe(true);
+
+    const unflippedH = toggleFlip(flippedBoth, 'h');
+    expect(unflippedH.flipH).toBe(false);
+    expect(unflippedH.flipV).toBe(true);
+  });
+
+  it('computes fadeGain linearly at start, middle, end, and without fades', () => {
+    expect(fadeGain(0, 10, 2, 2)).toBe(0);
+    expect(fadeGain(1, 10, 2, 2)).toBeCloseTo(0.5, 6);
+    expect(fadeGain(5, 10, 2, 2)).toBe(1);
+    expect(fadeGain(9, 10, 2, 2)).toBeCloseTo(0.5, 6);
+    expect(fadeGain(10, 10, 2, 2)).toBe(0);
+    expect(fadeGain(0, 10, 0, 0)).toBe(1);
+    expect(fadeGain(10, 10, 0, 0)).toBe(1);
   });
 });

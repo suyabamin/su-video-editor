@@ -123,3 +123,76 @@ export function findOverlap(clips: Clip[], candidate: Clip, excludeId?: ClipId):
   }
   return undefined;
 }
+
+const ROTATION_STEPS: readonly (0 | 90 | 180 | 270)[] = [0, 90, 180, 270];
+
+/** Clamp and set clip volume within [0, 2]. */
+export function setVolume(c: Clip, v: number): Clip {
+  const volume = Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : (c.volume ?? 1);
+  return {
+    ...c,
+    volume,
+  };
+}
+
+/** Set audio fade-in and fade-out durations, scaling proportionally if they exceed duration. */
+export function setFades(c: Clip, fadeIn: number, fadeOut: number, duration: number): Clip {
+  const safeDur = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  let fIn = Number.isFinite(fadeIn) ? Math.min(safeDur, Math.max(0, fadeIn)) : 0;
+  let fOut = Number.isFinite(fadeOut) ? Math.min(safeDur, Math.max(0, fadeOut)) : 0;
+
+  const total = fIn + fOut;
+  if (total > safeDur && total > 0) {
+    const scale = safeDur / total;
+    fIn = fIn * scale;
+    fOut = fOut * scale;
+  }
+
+  return {
+    ...c,
+    fadeInSec: fIn,
+    fadeOutSec: fOut,
+  };
+}
+
+/** Cycle clip rotation by 90 degrees clockwise or counterclockwise. */
+export function rotateClip(c: Clip, direction: 'cw' | 'ccw'): Clip {
+  const current = c.rotation ?? 0;
+  const idx = ROTATION_STEPS.indexOf(current);
+  const step = direction === 'cw' ? 1 : -1;
+  const nextIdx = (idx + step + ROTATION_STEPS.length) % ROTATION_STEPS.length;
+  return {
+    ...c,
+    rotation: ROTATION_STEPS[nextIdx],
+  };
+}
+
+/** Toggle horizontal or vertical flip on a clip. */
+export function toggleFlip(c: Clip, axis: 'h' | 'v'): Clip {
+  if (axis === 'h') {
+    return {
+      ...c,
+      flipH: !(c.flipH ?? false),
+    };
+  }
+  return {
+    ...c,
+    flipV: !(c.flipV ?? false),
+  };
+}
+
+/** Return 0..1 gain at clip-local time t given fadeIn and fadeOut durations. */
+export function fadeGain(
+  t: number,
+  clipDurationSec: number,
+  fadeIn: number,
+  fadeOut: number,
+): number {
+  if (!Number.isFinite(t) || !Number.isFinite(clipDurationSec) || clipDurationSec <= 0) {
+    return 0;
+  }
+  const clampedT = Math.min(clipDurationSec, Math.max(0, t));
+  const inGain = fadeIn > 0 ? Math.min(1, clampedT / fadeIn) : 1;
+  const outGain = fadeOut > 0 ? Math.min(1, (clipDurationSec - clampedT) / fadeOut) : 1;
+  return Math.max(0, Math.min(inGain, outGain));
+}
