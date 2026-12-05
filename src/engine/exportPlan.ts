@@ -28,6 +28,7 @@ export interface AudioSegment {
   timelineStart: number;
   timelineEnd: number;
   sourceIn: number;
+  fromVideoClipId?: ClipId;
 }
 
 export interface ExportPlan {
@@ -96,6 +97,16 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           timelineEnd: end,
           sourceIn: asset.kind === 'image' ? 0 : clip.inPoint,
         });
+        if (asset.kind === 'video') {
+          audioSegments.push({
+            mediaId: asset.id,
+            sourceUrl: asset.url,
+            timelineStart: start,
+            timelineEnd: end,
+            sourceIn: clip.inPoint,
+            fromVideoClipId: clip.id,
+          });
+        }
       } else if (track.kind === 'audio' && asset.kind === 'audio') {
         audioSegments.push({
           mediaId: asset.id,

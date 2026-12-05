@@ -101,7 +101,17 @@ describe('buildExportPlan', () => {
     if ('error' in result) return;
 
     expect(result.resolution).toEqual(RESOLUTIONS['1080p']);
-    expect(result.audioSegments).toEqual([]);
+    // Unmuted Video 1 clip produces its embedded audio segment; muted Audio 1 is skipped.
+    expect(result.audioSegments).toEqual([
+      {
+        mediaId: 'v1',
+        sourceUrl: 'blob:v1',
+        timelineStart: 0,
+        timelineEnd: 6,
+        sourceIn: 2,
+        fromVideoClipId: 'c1',
+      },
+    ]);
     expect(result.videoSegments).toEqual([
       {
         mediaId: 'v1',
@@ -170,5 +180,55 @@ describe('buildExportPlan', () => {
     expect(result.warnings).toContain(
       'Long export: this may take several minutes or run out of memory.',
     );
+  });
+
+  it('produces no embedded audio for muted Video 1 and does not double Audio 1 clips', () => {
+    const tracks: Track[] = [
+      {
+        id: 'video-1',
+        kind: 'video',
+        name: 'Video 1',
+        clipIds: ['c1'],
+        muted: true,
+        locked: false,
+      },
+      {
+        id: 'video-2',
+        kind: 'video',
+        name: 'Video 2',
+        clipIds: ['c2'],
+        muted: false,
+        locked: false,
+      },
+      {
+        id: 'audio-1',
+        kind: 'audio',
+        name: 'Audio 1',
+        clipIds: ['c3'],
+        muted: false,
+        locked: false,
+      },
+    ];
+    const clips: Record<string, Clip> = {
+      c1: { id: 'c1', mediaId: 'v1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
+      c2: { id: 'c2', mediaId: 'img1', trackId: 'video-2', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
+      c3: { id: 'c3', mediaId: 'a1', trackId: 'audio-1', startOnTimeline: 1, inPoint: 0, outPoint: 7 },
+    };
+
+    const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.videoSegments).toHaveLength(1);
+    expect(result.videoSegments[0].kind).toBe('image');
+    expect(result.audioSegments).toEqual([
+      {
+        mediaId: 'a1',
+        sourceUrl: 'blob:a1',
+        timelineStart: 1,
+        timelineEnd: 7,
+        sourceIn: 0,
+      },
+    ]);
   });
 });
