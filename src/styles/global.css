@@ -13,6 +13,9 @@
   --cf-warn-bg: #fef7e0;
   --cf-warn-border: #e6c66b;
   --cf-warn-text: #6e4e00;
+  --cf-clip-video-bg: #dbeafe;
+  --cf-clip-image-bg: #ede9fe;
+  --cf-clip-audio-bg: #dcfce7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -31,6 +34,9 @@
     --cf-warn-bg: #362c14;
     --cf-warn-border: #785d22;
     --cf-warn-text: #f5d68a;
+    --cf-clip-video-bg: #1e3a5f;
+    --cf-clip-image-bg: #3b285c;
+    --cf-clip-audio-bg: #1b4332;
   }
 }
 
@@ -197,20 +203,128 @@ body,
 
 .cf-timeline-scroll {
   position: relative;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: auto;
   border: 1px solid var(--cf-border);
   border-radius: 4px;
   flex: 1;
-  min-height: 80px;
+  min-height: 120px;
   user-select: none;
 }
 
 .cf-timeline-surface {
   position: relative;
-  height: 100%;
-  min-height: 80px;
+  min-height: 100%;
+}
+
+.cf-edit-toolbar {
+  display: flex;
+  gap: 6px;
+}
+
+.cf-edit-messages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cf-ruler-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.cf-ruler-spacer {
+  border-bottom: 1px solid var(--cf-border);
+}
+
+.cf-ruler-lane {
+  position: relative;
+  flex: 1;
   cursor: pointer;
+}
+
+.cf-track-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.cf-track-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 32px;
+  border-bottom: 1px solid var(--cf-border);
+}
+
+.cf-track-label {
+  width: 120px;
+  flex-shrink: 0;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--cf-muted);
+  border-right: 1px solid var(--cf-border);
+  display: flex;
+  align-items: center;
+}
+
+.cf-track-lane {
+  position: relative;
+  flex: 1;
+}
+
+.cf-clip-block {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  overflow: hidden;
+  cursor: grab;
+  box-sizing: border-box;
+}
+
+.cf-clip-video {
+  background: var(--cf-clip-video-bg);
+}
+
+.cf-clip-image {
+  background: var(--cf-clip-image-bg);
+}
+
+.cf-clip-audio {
+  background: var(--cf-clip-audio-bg);
+}
+
+.cf-clip-selected {
+  border: 2px solid var(--cf-accent);
+}
+
+.cf-clip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cf-trim-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: var(--cf-accent);
+  cursor: ew-resize;
+}
+
+.cf-trim-handle-left {
+  left: 0;
+}
+
+.cf-trim-handle-right {
+  right: 0;
 }
 
 .cf-ruler {
@@ -253,11 +367,12 @@ body,
 .cf-playhead {
   position: absolute;
   top: 0;
-  bottom: 0;
+  height: 220px;
   width: 2px;
   background: var(--cf-accent);
   pointer-events: none;
   transform: translateX(-1px);
+  z-index: 4;
 }
 
 .cf-muted {

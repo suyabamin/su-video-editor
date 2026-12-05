@@ -4,13 +4,23 @@ import { useEditorStore } from '../../store/editorStore.ts';
 export function MediaList() {
   const mediaOrder = useEditorStore((s) => s.mediaOrder);
   const media = useEditorStore((s) => s.media);
+  const tracks = useEditorStore((s) => s.tracks);
   const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
   const selectMedia = useEditorStore((s) => s.selectMedia);
+  const addClipToTrack = useEditorStore((s) => s.addClipToTrack);
   const removeMedia = useEditorStore((s) => s.removeMedia);
 
   if (mediaOrder.length === 0) {
     return <p className="cf-muted">No media yet</p>;
   }
+
+  const handleAddToTimeline = (assetId: string, kind: 'video' | 'audio' | 'image') => {
+    const targetKind = kind === 'audio' ? 'audio' : 'video';
+    const targetTrack = tracks.find((t) => t.kind === targetKind);
+    if (targetTrack) {
+      addClipToTrack(assetId, targetTrack.id);
+    }
+  };
 
   return (
     <ul className="cf-media-list">
@@ -34,6 +44,14 @@ export function MediaList() {
               </div>
             </div>
             <div className="cf-media-actions">
+              <button
+                type="button"
+                className="cf-media-action"
+                aria-label={`Add ${asset.name} to timeline`}
+                onClick={() => handleAddToTimeline(asset.id, asset.kind)}
+              >
+                Add to timeline
+              </button>
               <button
                 type="button"
                 className="cf-media-action"
