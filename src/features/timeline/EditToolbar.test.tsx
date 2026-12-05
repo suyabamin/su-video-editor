@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { EditToolbar } from './EditToolbar.tsx';
@@ -33,7 +33,9 @@ describe('EditToolbar', () => {
     expect(screen.getByRole('button', { name: 'Split at playhead' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete clip' })).toBeDisabled();
 
-    useEditorStore.setState({ selectedClipId: 'c1' });
+    act(() => {
+      useEditorStore.setState({ selectedClipId: 'c1' });
+    });
     expect(screen.getByRole('button', { name: 'Split at playhead' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete clip' })).not.toBeDisabled();
   });

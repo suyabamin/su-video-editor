@@ -20,7 +20,14 @@ describe('TrackRow', () => {
       },
       mediaOrder: ['m1'],
       tracks: [
-        { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false },
+        {
+          id: 'video-1',
+          kind: 'video',
+          name: 'Video 1',
+          clipIds: ['c1'],
+          muted: false,
+          locked: false,
+        },
       ],
       clips: {
         c1: {

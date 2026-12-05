@@ -9,10 +9,24 @@ import {
   trimLeft,
   trimRight,
 } from '../engine/clipOps.ts';
-import type { Clip, ClipId, MediaAsset, MediaId, MediaKind, Track, TrackId } from '../engine/types.ts';
+import type {
+  Clip,
+  ClipId,
+  MediaAsset,
+  MediaId,
+  MediaKind,
+  Track,
+  TrackId,
+} from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
-import { createHistory, push, redo as redoHistory, undo as undoHistory, type HistoryState } from '../lib/snapshot.ts';
+import {
+  createHistory,
+  push,
+  redo as redoHistory,
+  undo as undoHistory,
+  type HistoryState,
+} from '../lib/snapshot.ts';
 
 export interface MediaMetadata {
   durationSec: number;
