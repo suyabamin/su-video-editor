@@ -146,8 +146,7 @@ export function buildFFmpegCommand(
       streamIdx = nextStreamIdx;
     }
 
-    const isAudioCapable =
-      hasAudioInputNames === undefined || hasAudioInputNames.has(inputName);
+    const isAudioCapable = hasAudioInputNames === undefined || hasAudioInputNames.has(inputName);
     if (!isAudioCapable) {
       continue;
     }

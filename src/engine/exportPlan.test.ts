@@ -210,9 +210,30 @@ describe('buildExportPlan', () => {
       },
     ];
     const clips: Record<string, Clip> = {
-      c1: { id: 'c1', mediaId: 'v1', trackId: 'video-1', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
-      c2: { id: 'c2', mediaId: 'img1', trackId: 'video-2', startOnTimeline: 0, inPoint: 0, outPoint: 5 },
-      c3: { id: 'c3', mediaId: 'a1', trackId: 'audio-1', startOnTimeline: 1, inPoint: 0, outPoint: 7 },
+      c1: {
+        id: 'c1',
+        mediaId: 'v1',
+        trackId: 'video-1',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 5,
+      },
+      c2: {
+        id: 'c2',
+        mediaId: 'img1',
+        trackId: 'video-2',
+        startOnTimeline: 0,
+        inPoint: 0,
+        outPoint: 5,
+      },
+      c3: {
+        id: 'c3',
+        mediaId: 'a1',
+        trackId: 'audio-1',
+        startOnTimeline: 1,
+        inPoint: 0,
+        outPoint: 7,
+      },
     };
 
     const result = buildExportPlan({ tracks, clips, media: baseMedia, resolution: '720p' });
@@ -226,7 +247,7 @@ describe('buildExportPlan', () => {
         mediaId: 'a1',
         sourceUrl: 'blob:a1',
         timelineStart: 1,
-        timelineEnd: 7,
+        timelineEnd: 8,
         sourceIn: 0,
       },
     ]);

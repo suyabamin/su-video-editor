@@ -79,7 +79,8 @@ async function handleStart(
         audioCapableInputs.add(input.name);
       } else if (input.kind === 'audio') {
         probeWarnings.push(
-          probe.warning ?? `Audio input ${input.name} had no playable audio stream and was skipped.`,
+          probe.warning ??
+            `Audio input ${input.name} had no playable audio stream and was skipped.`,
         );
       } else if (probe.warning) {
         probeWarnings.push(probe.warning);

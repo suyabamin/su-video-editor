@@ -128,7 +128,9 @@ describe('buildFFmpegCommand', () => {
     // Only in.0 has audio; in.1 is video-only.
     const cmdPartial = buildFFmpegCommand(plan, new Set(['in.0']));
     const joinedPartial = cmdPartial.args.join(' ');
-    expect(joinedPartial).toContain('[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,adelay=2000|2000[a0]');
+    expect(joinedPartial).toContain(
+      '[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,adelay=2000|2000[a0]',
+    );
     expect(joinedPartial).not.toContain('[2:a]');
     expect(joinedPartial).toContain('amix=inputs=1:duration=longest:normalize=0');
     expect(cmdPartial.args[cmdPartial.args.length - 1]).toBe('out.mp4');
