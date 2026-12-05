@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
@@ -10,17 +11,11 @@ export function MediaList() {
   const addClipToTrack = useEditorStore((s) => s.addClipToTrack);
   const removeMedia = useEditorStore((s) => s.removeMedia);
 
+  const [selectedTracks, setSelectedTracks] = useState<Record<string, string>>({});
+
   if (mediaOrder.length === 0) {
     return <p className="cf-muted">No media yet</p>;
   }
-
-  const handleAddToTimeline = (assetId: string, kind: 'video' | 'audio' | 'image') => {
-    const targetKind = kind === 'audio' ? 'audio' : 'video';
-    const targetTrack = tracks.find((t) => t.kind === targetKind);
-    if (targetTrack) {
-      addClipToTrack(assetId, targetTrack.id);
-    }
-  };
 
   return (
     <ul className="cf-media-list">
@@ -28,6 +23,10 @@ export function MediaList() {
         const asset = media[id];
         if (!asset) return null;
         const isSelected = selectedMediaId === asset.id;
+        const targetTrackKind = asset.kind === 'audio' ? 'audio' : 'video';
+        const compatibleTracks = tracks.filter((t) => t.kind === targetTrackKind);
+        const chosenTrackId = selectedTracks[asset.id] ?? compatibleTracks[0]?.id ?? '';
+
         return (
           <li
             key={asset.id}
@@ -44,11 +43,27 @@ export function MediaList() {
               </div>
             </div>
             <div className="cf-media-actions">
+              <select
+                className="cf-track-select"
+                aria-label={`Track for ${asset.name}`}
+                value={chosenTrackId}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setSelectedTracks((prev) => ({ ...prev, [asset.id]: value }));
+                }}
+              >
+                {compatibleTracks.map((track) => (
+                  <option key={track.id} value={track.id}>
+                    {track.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 className="cf-media-action"
                 aria-label={`Add ${asset.name} to timeline`}
-                onClick={() => handleAddToTimeline(asset.id, asset.kind)}
+                disabled={!chosenTrackId}
+                onClick={() => addClipToTrack(asset.id, chosenTrackId)}
               >
                 Add to timeline
               </button>
