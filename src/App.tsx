@@ -3,6 +3,8 @@ import { BottomTimeline } from './app/layout/BottomTimeline.tsx';
 import { LeftPanel } from './app/layout/LeftPanel.tsx';
 import { RightPanel } from './app/layout/RightPanel.tsx';
 import { TopBar } from './app/layout/TopBar.tsx';
+import { PreviewCanvas } from './features/preview/PreviewCanvas.tsx';
+import { Transport } from './features/preview/Transport.tsx';
 import { revokeAllBlobUrls } from './lib/blobUrls.ts';
 
 export default function App() {
@@ -18,7 +20,8 @@ export default function App() {
       <LeftPanel />
       <main className="cf-panel cf-preview">
         <h2>Preview</h2>
-        <p className="cf-muted">Preview area</p>
+        <PreviewCanvas />
+        <Transport />
       </main>
       <RightPanel />
       <BottomTimeline />
