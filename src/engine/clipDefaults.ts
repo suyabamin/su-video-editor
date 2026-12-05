@@ -9,7 +9,10 @@ export type ClipWithDefaults = Required<
 export type ClipWithSpeedDefault = Required<Pick<Clip, 'speed'>> & Clip;
 
 export type TextClipWithDefaults = Required<
-  Pick<Clip, 'text' | 'fontSizePct' | 'color' | 'xPct' | 'yPct' | 'fadeInSec' | 'fadeOutSec' | 'fontId'>
+  Pick<
+    Clip,
+    'text' | 'fontSizePct' | 'color' | 'xPct' | 'yPct' | 'fadeInSec' | 'fadeOutSec' | 'fontId'
+  >
 > &
   Clip;
 
