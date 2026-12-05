@@ -52,6 +52,7 @@ describe('ExportDialog and TopBar Export button', () => {
     cleanup();
     useEditorStore.getState().clearAll();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('disables Export button in TopBar when there are no clips', () => {
@@ -128,5 +129,40 @@ describe('ExportDialog and TopBar Export button', () => {
     });
 
     expect(screen.getByRole('alert')).toHaveTextContent('WASM out of memory');
+  });
+
+  it('shows a stall warning with role="status" after 60 seconds without progress and does not cancel', () => {
+    vi.useFakeTimers();
+    seedTimelineClip();
+
+    let progressCb: ((p: number) => void) | undefined;
+    const cancelSpy = vi.fn();
+    vi.spyOn(exportController, 'startExport').mockImplementation((_input, _res, onProgress) => {
+      progressCb = onProgress;
+      const promise = new Promise<Blob>(() => {});
+      return Object.assign(promise, { cancel: cancelSpy, getWarnings: () => [] });
+    });
+
+    render(<ExportDialog onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start export' }));
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+      progressCb?.(20);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(59_000);
+    });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Export is taking a long time. You can cancel and try 720p.',
+    );
+    expect(cancelSpy).not.toHaveBeenCalled();
   });
 });

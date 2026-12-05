@@ -9,6 +9,9 @@ import {
   type ExportTask,
 } from './exportController.ts';
 
+export const EXPORT_STALL_TIMEOUT_MS = 60_000;
+export const EXPORT_STALL_WARNING = 'Export is taking a long time. You can cancel and try 720p.';
+
 interface ExportDialogProps {
   onClose: () => void;
 }
@@ -24,6 +27,8 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [exportedBlob, setExportedBlob] = useState<Blob | null>(null);
   const [exportWarnings, setExportWarnings] = useState<string[]>([]);
+  const [progressTick, setProgressTick] = useState(0);
+  const [isStalledWarning, setIsStalledWarning] = useState(false);
 
   const taskRef = useRef<ExportTask | null>(null);
 
@@ -33,6 +38,18 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
       taskRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isExporting) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsStalledWarning(true);
+    }, EXPORT_STALL_TIMEOUT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [isExporting, progressTick]);
 
   const plan = buildExportPlan({ tracks, clips, media, resolution });
   const clipCount = Object.keys(clips).length;
@@ -47,9 +64,13 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     setError(null);
     setExportedBlob(null);
     setExportWarnings([]);
+    setIsStalledWarning(false);
+    setProgressTick((n) => n + 1);
 
     const task = startExport({ tracks, clips, media }, resolution, (percent) => {
       setProgress(percent);
+      setIsStalledWarning(false);
+      setProgressTick((n) => n + 1);
     });
     taskRef.current = task;
 
@@ -149,6 +170,12 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
               <div className="cf-export-progress-fill" style={{ width: `${progress}%` }} />
             </div>
             <span className="cf-export-progress-label">{progress}%</span>
+          </div>
+        )}
+
+        {isExporting && isStalledWarning && (
+          <div role="status" className="cf-msg cf-msg-warning">
+            {EXPORT_STALL_WARNING}
           </div>
         )}
 
