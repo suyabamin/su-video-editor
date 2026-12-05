@@ -43,6 +43,8 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Muted Video 1 track produces no audio in export (manual check)
 - [ ] Progress bar moves from 0 to 100 in browser FFmpeg.wasm run (manual check)
 - [ ] UI stays responsive during export (manual check)
+- [ ] Export runs in `npm run dev` with no Vite overlay (manual check)
+- [ ] Export runs in `npm run build` followed by `npm run preview` (manual check)
 
 ## Privacy
 
