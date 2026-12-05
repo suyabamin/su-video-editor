@@ -35,9 +35,12 @@ Run these checks after each phase. Mark each item only after testing in the brow
 
 - [x] Export plan builder, FFmpeg command builder, worker message guards, and download helper tested
 - [x] Export dialog progress bar, error alert, and cancel flow tested with mocked controller/worker
+- [x] Embedded video audio plan, FFmpeg audio stream probe parser, audio-filtered command, and warnings tested
 - [ ] 720p MP4 downloads and plays in VLC (manual check)
 - [ ] 1080p MP4 downloads and plays in VLC (manual check)
 - [ ] Audio is present and in sync (manual check)
+- [ ] Exported MP4 from a video clip plays its own audio (manual check)
+- [ ] Muted Video 1 track produces no audio in export (manual check)
 - [ ] Progress bar moves from 0 to 100 in browser FFmpeg.wasm run (manual check)
 - [ ] UI stays responsive during export (manual check)
 
