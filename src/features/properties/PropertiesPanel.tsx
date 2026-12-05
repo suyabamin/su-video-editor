@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 import {
   withClipDefaults,
   withSpeedDefault,
@@ -7,6 +7,8 @@ import {
   type TextClipWithDefaults,
 } from '../../engine/clipDefaults.ts';
 import { SPEED_PRESETS } from '../../engine/clipOps.ts';
+import { FONTS, fontById } from '../../engine/fonts.ts';
+import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
 interface ClipPropertiesFormProps {
@@ -175,6 +177,25 @@ interface TextPropertiesFormProps {
 
 function TextPropertiesForm({ clip }: TextPropertiesFormProps) {
   const setTextProps = useEditorStore((s) => s.setTextProps);
+  const setTextFont = useEditorStore((s) => s.setTextFont);
+
+  const selectedFont = fontById(clip.fontId);
+  const [, setFontLoadRevision] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (isFontLoaded(selectedFont.id)) return;
+    void loadFont(selectedFont)
+      .then(() => {
+        if (!cancelled) {
+          setFontLoadRevision((n) => n + 1);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFont]);
 
   const [textStr, setTextStr] = useState(clip.text);
   const [sizePct, setSizePct] = useState(clip.fontSizePct);
@@ -252,6 +273,34 @@ function TextPropertiesForm({ clip }: TextPropertiesFormProps) {
             onChange={(e) => setTextProps(clip.id, { color: e.target.value })}
           />
         </label>
+      </div>
+
+      <div className="cf-prop-group">
+        <label className="cf-prop-row">
+          <span>Font</span>
+          <select
+            className="cf-track-select"
+            aria-label="Font"
+            value={selectedFont.id}
+            onChange={(e) => setTextFont(clip.id, e.target.value)}
+          >
+            {FONTS.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div
+          className="cf-font-sample"
+          style={{
+            fontFamily: isFontLoaded(selectedFont.id)
+              ? `"${selectedFont.family}", sans-serif`
+              : 'sans-serif',
+          }}
+        >
+          Sample 123
+        </div>
       </div>
 
       <div className="cf-prop-group">
@@ -359,7 +408,7 @@ export function PropertiesPanel() {
 
   if (isText) {
     const textDefaults = withTextDefaults(selectedClip);
-    const textFormKey = `${selectedClip.id}:${textDefaults.text}:${textDefaults.color}:${textDefaults.fontSizePct}:${textDefaults.xPct}:${textDefaults.yPct}:${textDefaults.fadeInSec}:${textDefaults.fadeOutSec}`;
+    const textFormKey = `${selectedClip.id}:${textDefaults.fontId}:${textDefaults.text}:${textDefaults.color}:${textDefaults.fontSizePct}:${textDefaults.xPct}:${textDefaults.yPct}:${textDefaults.fadeInSec}:${textDefaults.fadeOutSec}`;
     return <TextPropertiesForm key={textFormKey} clip={textDefaults} />;
   }
 

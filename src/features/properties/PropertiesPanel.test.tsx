@@ -153,4 +153,18 @@ describe('PropertiesPanel and TrackControls', () => {
     fireEvent.blur(textInput);
     expect(useEditorStore.getState().clips[clipId].text).toBe('Hello World');
   });
+
+  it('lists three fonts in Font select and updates clip fontId in store', () => {
+    useEditorStore.getState().addTextClip(0);
+    const clipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
+
+    render(<PropertiesPanel />);
+    const fontSelect = screen.getByLabelText('Font') as HTMLSelectElement;
+    const optionLabels = Array.from(fontSelect.options).map((o) => o.text);
+    expect(optionLabels).toEqual(['Roboto', 'Imperial Script', 'Tiro Bangla']);
+    expect(screen.getByText('Sample 123')).toBeInTheDocument();
+
+    fireEvent.change(fontSelect, { target: { value: 'tiro-bangla-regular' } });
+    expect(useEditorStore.getState().clips[clipId].fontId).toBe('tiro-bangla-regular');
+  });
 });
