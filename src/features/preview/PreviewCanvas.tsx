@@ -3,6 +3,7 @@ import { clipEnd, timelineEnd } from '../../engine/clipOps.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
 import { renderFrame } from '../../engine/renderFrame.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { useTimelineClock } from './useTimelineClock.ts';
 
 const CANVAS_WIDTH = 640;
 const CANVAS_HEIGHT = 360;
@@ -50,8 +51,12 @@ export function PreviewCanvas() {
       ? media[selectedMediaId]
       : undefined;
   const visualKind = previewSource ? previewSource.kind : asset?.kind;
-
   const targetSourceTime = previewSource ? previewSource.sourceTime : playhead;
+
+  // Clock ownership: video element drives playhead when a video clip or single video is active;
+  // useTimelineClock drives playhead for audio-only timelines, image clips, or gaps.
+  const isVideoDrivingClock = visualKind === 'video' && asset !== undefined;
+  useTimelineClock(isVideoDrivingClock);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -160,39 +165,12 @@ export function PreviewCanvas() {
     };
   }, [asset?.id, asset?.kind, asset?.url, activeClip, setIsPlaying, setPlayhead]);
 
-  // Advance playhead over non-video clips or gaps when playing a timeline with clips.
-  useEffect(() => {
-    if (!hasClips || !isPlaying || asset?.kind === 'video') return;
-    let rafId = 0;
-    let lastTime = performance.now();
-    const maxEnd = timelineEnd(Object.values(clips));
-
-    const step = (now: number) => {
-      const dt = (now - lastTime) / 1000;
-      lastTime = now;
-      const currPlayhead = useEditorStore.getState().playhead;
-      const next = currPlayhead + dt;
-      if (next >= maxEnd) {
-        setPlayhead(maxEnd);
-        setIsPlaying(false);
-        return;
-      }
-      setPlayhead(next);
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(rafId);
-    };
-  }, [hasClips, isPlaying, asset?.kind, clips, setIsPlaying, setPlayhead]);
-
-  // Sync play/pause state to active video or audio element.
+  // Sync play/pause state to active video or single-media audio element.
   useEffect(() => {
     const el =
       asset?.kind === 'video'
         ? videoRef.current
-        : asset?.kind === 'audio'
+        : !hasClips && asset?.kind === 'audio'
           ? audioRef.current
           : null;
     if (!el) return;
@@ -204,16 +182,16 @@ export function PreviewCanvas() {
     } else if (typeof el.pause === 'function') {
       el.pause();
     }
-  }, [asset?.id, asset?.kind, isPlaying]);
+  }, [hasClips, asset?.id, asset?.kind, isPlaying]);
 
-  // Sync user playhead seeks to active video or audio element.
+  // Sync user playhead seeks to active video or single-media audio element.
   useEffect(() => {
     if (asset?.kind === 'video') {
       seekMediaElement(videoRef.current, targetSourceTime);
-    } else if (asset?.kind === 'audio') {
+    } else if (!hasClips && asset?.kind === 'audio') {
       seekMediaElement(audioRef.current, targetSourceTime);
     }
-  }, [asset?.id, asset?.kind, targetSourceTime]);
+  }, [hasClips, asset?.id, asset?.kind, targetSourceTime]);
 
   // Keep store playhead updated during audio playback in single-media mode.
   useEffect(() => {
