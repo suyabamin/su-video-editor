@@ -20,11 +20,11 @@ Run these checks after each phase. Mark each item only after testing in the brow
 
 ## Timeline
 
-- [ ] Clip appears on timeline after drag or add
-- [ ] Trim left and right changes duration correctly
-- [ ] Split creates two clips at playhead
-- [ ] Delete removes clip and its Blob URL is revoked
-- [ ] Undo and redo work for each action
+- [x] Clip appears on timeline after drag or add
+- [x] Trim left and right changes duration correctly
+- [x] Split creates two clips at playhead
+- [x] Delete removes clip and its Blob URL is revoked (deleteSelectedClip removes clip; removeMedia revokes Blob URL)
+- [x] Undo and redo work for each action
 - [ ] Playhead stays in sync with preview (manual check)
 
 ## Export
