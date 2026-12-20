@@ -39,6 +39,13 @@ if (!fs.existsSync(fontTtfPath)) {
   console.log(`Using Roboto font from public/fonts/font.ttf.`);
 }
 
+const licensePath = path.join(rootDir, 'public', 'fonts', 'LICENSE.txt');
+if (!fs.existsSync(licensePath)) {
+  console.warn('Warning: missing public/fonts/LICENSE.txt');
+} else {
+  console.log(`Using license from public/fonts/LICENSE.txt.`);
+}
+
 const expectedFontFiles = [
   'roboto-regular.ttf',
   'imperial-script-regular.ttf',
