@@ -52,6 +52,12 @@ export interface Clip {
   transitionInSec?: number; // 0..2, default 0
   audioEffects?: AudioEffectConfig[];
   videoEffects?: VideoEffectConfig[];
+  /** Static motion transform; keyframes override per property. */
+  transform?: ClipTransform;
+  /** Keyframes per property, times are clip-local seconds. */
+  keyframes?: Partial<Record<KeyframeProperty, Keyframe[]>>;
+  /** Crop as percent of source width/height removed from each side (0..45). */
+  crop?: ClipCrop;
   targetLoudness?: number; // LUFS for loudnorm (audio stabilizer)
   maxPeak?: number; // 0..1 for compressor/noise reducer
   noiseReduction?: number; // 0..1 noise reduction amount
@@ -109,3 +115,34 @@ export interface VideoEffectConfig {
   cropZoom?: number; // 0..1 crop/zoom amount
 }
 export type TrimMode = 'normal' | 'ripple' | 'roll' | 'slip' | 'slide';
+
+export type KeyframeProperty =
+  | 'positionX'
+  | 'positionY'
+  | 'scale'
+  | 'rotation'
+  | 'opacity'
+  | 'volume';
+
+export type KeyframeEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+
+export interface Keyframe {
+  time: number; // clip-local seconds
+  value: number;
+  easing?: KeyframeEasing;
+}
+
+export interface ClipTransform {
+  xPct?: number; // offset percent of frame width, default 0
+  yPct?: number; // offset percent of frame height, default 0
+  scale?: number; // default 1
+  rotationDeg?: number; // default 0, on top of static rotation
+  opacity?: number; // 0..1, default 1
+}
+
+export interface ClipCrop {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}

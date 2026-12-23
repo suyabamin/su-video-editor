@@ -10,6 +10,10 @@ import { textBox } from './textOverlay.ts';
 import type {
   AudioEffectConfig,
   Clip,
+  ClipCrop,
+  ClipTransform,
+  Keyframe,
+  KeyframeProperty,
   ClipId,
   MediaAsset,
   MediaId,
@@ -51,6 +55,9 @@ export interface VideoSegment {
   transitionIn?: TransitionKind;
   transitionInSec?: number;
   videoEffects?: VideoEffectConfig[];
+  transform?: ClipTransform;
+  keyframes?: Partial<Record<KeyframeProperty, Keyframe[]>>;
+  crop?: ClipCrop;
 }
 
 export interface AudioSegment {
@@ -66,6 +73,7 @@ export interface AudioSegment {
   fadeOutSec?: number;
   clipDuration?: number;
   audioEffects?: AudioEffectConfig[];
+  volumeKeyframes?: Keyframe[];
 }
 
 export interface TextSegment {
@@ -197,6 +205,9 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           transitionIn: effects.transitionIn,
           transitionInSec: safeTransitionSec,
           videoEffects: clip.videoEffects,
+          transform: clip.transform,
+          keyframes: clip.keyframes,
+          crop: clip.crop,
         });
         if (asset.kind === 'video' && !track.muted && audioAudible) {
           audioSegments.push({
@@ -212,6 +223,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             fadeOutSec: normalized.fadeOutSec,
             clipDuration: dur,
             audioEffects: clip.audioEffects,
+            volumeKeyframes: clip.keyframes?.volume,
           });
         }
       } else if (
@@ -230,6 +242,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           fadeOutSec: normalized.fadeOutSec,
           clipDuration: dur,
           audioEffects: clip.audioEffects,
+          volumeKeyframes: clip.keyframes?.volume,
         });
       }
     }
