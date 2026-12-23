@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { withEffectDefaults, withTextDefaults } from '../engine/clipDefaults.ts';
 import { clampEffects } from '../engine/effects.ts';
+import { applyColorPreset, normalizeColorGrade } from '../engine/colorGrade.ts';
+import type { CubeLut } from '../engine/lut.ts';
 import { DEFAULT_FONT_ID, FONTS } from '../engine/fonts.ts';
 import {
   clipEnd,
@@ -30,6 +32,7 @@ import type {
   MediaAsset,
   MediaId,
   ClipCrop,
+  ColorGrade,
   KeyframeEasing,
   KeyframeProperty,
   MediaKind,
@@ -128,6 +131,20 @@ function cloneSnapshot(tracks: Track[], clips: Record<ClipId, Clip>): TimelineSn
       ...clip,
       transform: clip.transform ? { ...clip.transform } : undefined,
       crop: clip.crop ? { ...clip.crop } : undefined,
+      colorGrade: clip.colorGrade
+        ? {
+            ...clip.colorGrade,
+            hsl: Object.fromEntries(
+              Object.entries(clip.colorGrade.hsl).map(([k, v]) => [k, v ? { ...v } : v]),
+            ),
+            curves: {
+              master: clip.colorGrade.curves.master.map((pt) => ({ ...pt })),
+              red: clip.colorGrade.curves.red.map((pt) => ({ ...pt })),
+              green: clip.colorGrade.curves.green.map((pt) => ({ ...pt })),
+              blue: clip.colorGrade.curves.blue.map((pt) => ({ ...pt })),
+            },
+          }
+        : undefined,
       keyframes: clip.keyframes
         ? Object.fromEntries(
             Object.entries(clip.keyframes).map(([k, v]) => [k, v?.map((kf) => ({ ...kf }))]),
@@ -282,6 +299,9 @@ export interface EditorState {
   panelSizes: PanelSizes;
   markers: Marker[];
   trimMode: TrimMode;
+  /** Session-only imported .cube LUTs by id; never persisted. */
+  luts: Record<string, CubeLut>;
+  colorBypass: boolean;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
@@ -338,6 +358,11 @@ export interface EditorState {
   setClipEffects: (id: ClipId, patch: ClipEffectsPatch) => void;
   setClipTransition: (id: ClipId, kind: TransitionKind, seconds: number) => void;
   resetClipEffects: (id: ClipId) => void;
+  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>) => void;
+  applyColorPresetToClip: (id: ClipId, presetId: string) => void;
+  resetColorGrade: (id: ClipId) => void;
+  importLutForClip: (id: ClipId, lut: CubeLut) => void;
+  setColorBypass: (bypass: boolean) => void;
   toggleClipEnhancement: (
     id: ClipId,
     enhancement:
@@ -392,6 +417,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   panelSizes: { ...DEFAULT_PANEL_SIZES },
   markers: [],
   trimMode: 'normal',
+  luts: {},
+  colorBypass: false,
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -561,6 +588,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       sequenceMarkIn: null,
       sequenceMarkOut: null,
       markers: [],
+      luts: {},
+      colorBypass: false,
     });
   },
 
@@ -1769,6 +1798,79 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       lastAddedClipId: null,
       editMessages: [],
     });
+  },
+
+  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    const asset = clip.mediaId ? state.media[clip.mediaId] : undefined;
+    if (track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) return;
+    const current = normalizeColorGrade(clip.colorGrade);
+    const merged: ColorGrade = normalizeColorGrade({
+      ...current,
+      ...patch,
+      hsl: patch.hsl ? { ...current.hsl, ...patch.hsl } : current.hsl,
+      curves: patch.curves ? { ...current.curves, ...patch.curves } : current.curves,
+      presetId: patch.presetId ?? current.presetId,
+    });
+    if (JSON.stringify(current) === JSON.stringify(merged)) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: { ...clip, colorGrade: merged } },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  applyColorPresetToClip: (id: ClipId, presetId: string) => {
+    const clip = get().clips[id];
+    if (!clip) return;
+    get().setColorGrade(id, applyColorPreset(presetId, clip.colorGrade));
+  },
+
+  resetColorGrade: (id: ClipId) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip?.colorGrade) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const updated = { ...clip };
+    delete updated.colorGrade;
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      colorBypass: false,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  importLutForClip: (id: ClipId, lut: CubeLut) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    set({ luts: { ...state.luts, [lut.id]: lut } });
+    get().setColorGrade(id, { lutId: lut.id, lutIntensity: clip.colorGrade?.lutIntensity ?? 1 });
+  },
+
+  setColorBypass: (bypass: boolean) => {
+    set({ colorBypass: bypass });
   },
 
   toggleClipEnhancement: (id, enhancement) => {

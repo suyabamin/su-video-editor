@@ -7,10 +7,13 @@ import {
 import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
 import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
+import { normalizeColorGrade } from './colorGrade.ts';
+import { serializeCubeLut, type CubeLut } from './lut.ts';
 import type {
   AudioEffectConfig,
   Clip,
   ClipCrop,
+  ColorGrade,
   ClipTransform,
   Keyframe,
   KeyframeProperty,
@@ -58,6 +61,8 @@ export interface VideoSegment {
   transform?: ClipTransform;
   keyframes?: Partial<Record<KeyframeProperty, Keyframe[]>>;
   crop?: ClipCrop;
+  colorGrade?: ColorGrade;
+  lutFile?: string;
 }
 
 export interface AudioSegment {
@@ -90,8 +95,14 @@ export interface TextSegment {
   fadeOut: number;
 }
 
+export interface ExportLutFile {
+  name: string;
+  content: string;
+}
+
 export interface ExportPlan {
   duration: number;
+  lutFiles?: ExportLutFile[];
   resolution: ExportResolution;
   videoSegments: VideoSegment[];
   audioSegments: AudioSegment[];
@@ -104,6 +115,7 @@ export interface BuildExportPlanInput {
   clips: Record<ClipId, Clip>;
   media: Record<MediaId, MediaAsset>;
   resolution: ResolutionPreset;
+  luts?: Record<string, CubeLut>;
 }
 
 /** Build a pure serializable ExportPlan from tracks, clips, and media metadata. */
@@ -118,6 +130,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const audioSegments: AudioSegment[] = [];
   const textSegments: TextSegment[] = [];
   const warnings: string[] = [];
+  const lutFiles: ExportLutFile[] = [];
+  const lutFileByKey = new Map<string, string>();
   let maxDuration = 0;
 
   const anySolo = input.tracks.some((t) => t.solo);
@@ -184,6 +198,22 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
 
       if (track.kind === 'video' && !track.hidden && (asset.kind === 'video' || asset.kind === 'image')) {
         const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
+        const grade = clip.colorGrade ? normalizeColorGrade(clip.colorGrade) : undefined;
+        let lutFile: string | undefined;
+        if (grade?.lutId) {
+          const lut = input.luts?.[grade.lutId];
+          if (lut) {
+            const key = `${grade.lutId}:${grade.lutIntensity}`;
+            lutFile = lutFileByKey.get(key);
+            if (!lutFile) {
+              lutFile = `lut${lutFiles.length}.cube`;
+              lutFileByKey.set(key, lutFile);
+              lutFiles.push({ name: lutFile, content: serializeCubeLut(lut, grade.lutIntensity) });
+            }
+          } else {
+            warnings.push('A clip references a LUT that is no longer in this session; exported without it.');
+          }
+        }
         videoSegments.push({
           mediaId: asset.id,
           sourceUrl: asset.url,
@@ -208,6 +238,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           transform: clip.transform,
           keyframes: clip.keyframes,
           crop: clip.crop,
+          colorGrade: grade,
+          lutFile,
         });
         if (asset.kind === 'video' && !track.muted && audioAudible) {
           audioSegments.push({
@@ -258,6 +290,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     videoSegments,
     audioSegments,
     textSegments,
+    lutFiles,
     warnings,
   };
 }

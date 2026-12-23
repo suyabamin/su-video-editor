@@ -1,5 +1,7 @@
 import { withEffectDefaults } from './clipDefaults.ts';
-import type { Clip, TransitionKind } from './types.ts';
+import { isNeutralColorGrade, normalizeColorGrade } from './colorGrade.ts';
+import type { CubeLut } from './lut.ts';
+import type { Clip, ColorGrade, TransitionKind } from './types.ts';
 
 export interface ColorMatrix {
   brightness: number;
@@ -21,6 +23,8 @@ export interface FrameEffects {
   filter: string;
   glow: number;
   transition: TransitionTransform;
+  colorGrade?: ColorGrade;
+  lut?: CubeLut;
 }
 
 const NEUTRAL_TRANSFORM: TransitionTransform = {
@@ -130,11 +134,22 @@ export function frameEffectsFor(
   playhead: number,
   frameW: number,
   frameH: number,
+  options?: { lut?: CubeLut; bypassColor?: boolean },
 ): FrameEffects {
   const d = withEffectDefaults(clip);
+  const bypass = options?.bypassColor ?? false;
+  const grade = bypass ? undefined : normalizeColorGrade(clip.colorGrade);
+  const hasGrade = grade && (!isNeutralColorGrade(grade) || (grade.lutId && options?.lut));
   return {
-    filter: canvasFilterFor(d),
+    // Before/after bypass removes legacy color too, keeping blur/glow/transition.
+    filter: bypass
+      ? d.blurPx > 0
+        ? `blur(${Number(d.blurPx.toFixed(2))}px)`
+        : 'none'
+      : canvasFilterFor(d),
     glow: d.glow,
     transition: computeTransitionState(d, playhead, frameW, frameH),
+    colorGrade: hasGrade ? grade : undefined,
+    lut: hasGrade && grade?.lutId ? options?.lut : undefined,
   };
 }
