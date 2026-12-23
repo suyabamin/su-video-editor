@@ -11,6 +11,11 @@ import { normalizeColorGrade } from './colorGrade.ts';
 import { serializeCubeLut, type CubeLut } from './lut.ts';
 import { normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { cloneMasterAudio, cloneTrackAudioMix, defaultMasterAudio, trackMixFor } from './audioMix.ts';
+import {
+  exportSettingsWarnings,
+  normalizeExportSettings,
+  type ExportSettings,
+} from './exportSettings.ts';
 import type {
   AudioEffectConfig,
   BlendMode,
@@ -135,6 +140,7 @@ export interface ExportLutFile {
 
 export interface ExportPlan {
   duration: number;
+  settings?: ExportSettings;
   lutFiles?: ExportLutFile[];
   resolution: ExportResolution;
   videoSegments: VideoSegment[];
@@ -149,7 +155,8 @@ export interface BuildExportPlanInput {
   tracks: Track[];
   clips: Record<ClipId, Clip>;
   media: Record<MediaId, MediaAsset>;
-  resolution: ResolutionPreset;
+  resolution?: ResolutionPreset;
+  settings?: Partial<ExportSettings>;
   luts?: Record<string, CubeLut>;
   audioMaster?: MasterAudioSettings;
 }
@@ -161,7 +168,17 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     return { error: 'Add at least one clip before exporting.' };
   }
 
-  const targetResolution = RESOLUTIONS[input.resolution];
+  const settings = normalizeExportSettings(
+    input.settings ??
+      (input.resolution
+        ? {
+            presetId: input.resolution,
+            width: RESOLUTIONS[input.resolution].width,
+            height: RESOLUTIONS[input.resolution].height,
+          }
+        : undefined),
+  );
+  const targetResolution = { width: settings.width, height: settings.height };
   const videoSegments: VideoSegment[] = [];
   const audioSegments: AudioSegment[] = [];
   const textSegments: TextSegment[] = [];
@@ -398,12 +415,74 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   };
   processTracks(input.tracks, input.clips, 0, 1, undefined, 0);
 
-  if (maxDuration > MAX_EXPORT_SECONDS) {
-    warnings.push('Long export: this may take several minutes or run out of memory.');
+  // Optional In-Out range export: clip every segment to the range and
+  // shift the timeline so the range starts at 0.
+  const rangeStart = settings.rangeStartSec ?? 0;
+  const rangeEnd = Math.min(settings.rangeEndSec ?? maxDuration, maxDuration);
+  let duration = maxDuration;
+  if (rangeStart > 0 || rangeEnd < maxDuration) {
+    if (rangeEnd <= rangeStart) {
+      return { error: 'Export range is empty. Check the range start and end times.' };
+    }
+    const clipRange = <T extends { timelineStart: number; timelineEnd: number }>(seg: T): T | null => {
+      const start = Math.max(seg.timelineStart, rangeStart);
+      const end = Math.min(seg.timelineEnd, rangeEnd);
+      if (end <= start) return null;
+      return { ...seg, timelineStart: start - rangeStart, timelineEnd: end - rangeStart };
+    };
+    const shiftKeyframes = (
+      keyframes: VideoSegment['keyframes'],
+      cutSec: number,
+    ): VideoSegment['keyframes'] => {
+      if (!keyframes || cutSec <= 0) return keyframes;
+      const out: NonNullable<VideoSegment['keyframes']> = {};
+      for (const [prop, list] of Object.entries(keyframes)) {
+        if (list) {
+          out[prop as KeyframeProperty] = list.map((kf) => ({ ...kf, time: kf.time - cutSec }));
+        }
+      }
+      return out;
+    };
+    for (let i = videoSegments.length - 1; i >= 0; i -= 1) {
+      const seg = videoSegments[i];
+      const cut = Math.max(0, rangeStart - seg.timelineStart);
+      const clipped = clipRange(seg);
+      if (!clipped) { videoSegments.splice(i, 1); continue; }
+      clipped.sourceIn = seg.kind === 'image' ? 0 : seg.sourceIn + cut * (seg.speed ?? 1);
+      clipped.keyframes = shiftKeyframes(seg.keyframes, cut);
+      videoSegments[i] = clipped;
+    }
+    for (let i = audioSegments.length - 1; i >= 0; i -= 1) {
+      const seg = audioSegments[i];
+      const cut = Math.max(0, rangeStart - seg.timelineStart);
+      const clipped = clipRange(seg);
+      if (!clipped) { audioSegments.splice(i, 1); continue; }
+      clipped.sourceIn = seg.sourceIn + cut * (seg.speed ?? 1);
+      clipped.clipDuration = clipped.timelineEnd - clipped.timelineStart;
+      if (seg.volumeKeyframes) {
+        clipped.volumeKeyframes = seg.volumeKeyframes.map((kf) => ({ ...kf, time: kf.time - cut }));
+      }
+      audioSegments[i] = clipped;
+    }
+    for (let i = textSegments.length - 1; i >= 0; i -= 1) {
+      const clipped = clipRange(textSegments[i]);
+      if (!clipped) textSegments.splice(i, 1); else textSegments[i] = clipped;
+    }
+    for (let i = adjustmentSegments.length - 1; i >= 0; i -= 1) {
+      const clipped = clipRange(adjustmentSegments[i]);
+      if (!clipped) adjustmentSegments.splice(i, 1); else adjustmentSegments[i] = clipped;
+    }
+    duration = rangeEnd - rangeStart;
   }
 
+  if (duration > MAX_EXPORT_SECONDS) {
+    warnings.push('Long export: this may take several minutes or run out of memory.');
+  }
+  warnings.push(...exportSettingsWarnings(settings, duration));
+
   return {
-    duration: maxDuration,
+    duration,
+    settings,
     resolution: targetResolution,
     videoSegments,
     adjustmentSegments,
