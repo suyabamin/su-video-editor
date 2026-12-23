@@ -198,3 +198,38 @@ describe('clipOps', () => {
     expect(setSpeed(baseClip, 1.1).speed).toBe(1);
   });
 });
+
+import { rippleTrim, rollEdit, slipClip, slideClip } from './clipOps.ts';
+describe('trim tools', () => {
+  const mk = (id: string, start: number, inP: number, outP: number): Clip => ({
+    id, mediaId: 'm', trackId: 'video-1', startOnTimeline: start, inPoint: inP, outPoint: outP,
+  });
+  const clips = () => ({ a: mk('a', 0, 0, 4), b: mk('b', 4, 0, 4), c: mk('c', 8, 0, 4) });
+  it('ripple trim shifts later clips', () => {
+    const r = rippleTrim(clips(), ['a', 'b', 'c'], 'a', 'right', 3, 10)!;
+    expect(r.a.outPoint).toBe(3);
+    expect(r.b.startOnTimeline).toBe(3);
+    expect(r.c.startOnTimeline).toBe(7);
+  });
+  it('roll edit moves shared boundary', () => {
+    const r = rollEdit(clips(), ['a', 'b', 'c'], 'a', 'right', 5, { a: 10, b: 10 })!;
+    expect(r.a.outPoint).toBe(5);
+    expect(r.b.startOnTimeline).toBe(5);
+    expect(r.b.inPoint).toBe(1);
+    expect(r.c.startOnTimeline).toBe(8);
+  });
+  it('slip shifts source window only', () => {
+    const r = slipClip(mk('a', 2, 1, 5), 1.5, 10)!;
+    expect(r.startOnTimeline).toBe(2);
+    expect(r.inPoint).toBe(2.5);
+    expect(r.outPoint).toBe(6.5);
+    expect(slipClip(mk('a', 0, 6, 10), 1, 10)).toBeNull();
+  });
+  it('slide moves clip and adjusts neighbours', () => {
+    const r = slideClip(clips(), ['a', 'b', 'c'], 'b', 1, { a: 10, b: 10, c: 10 })!;
+    expect(r.b.startOnTimeline).toBe(5);
+    expect(r.a.outPoint).toBe(5);
+    expect(r.c.startOnTimeline).toBe(9);
+    expect(r.c.inPoint).toBe(1);
+  });
+});

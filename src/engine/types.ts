@@ -11,6 +11,8 @@ export interface MediaAsset {
   durationSec: number; // 0 for images until metadata loads
   width?: number;
   height?: number;
+  thumbnailUrls?: string[]; // in-memory data URLs, session-only
+  peaks?: number[]; // waveform peaks 0..1, session-only
 }
 
 export type TrackId = string;
@@ -78,6 +80,7 @@ export interface Track {
   muted: boolean;
   locked: boolean;
   hidden?: boolean; // video/text visibility toggle (default visible)
+  solo?: boolean; // audio solo (default off)
 }
 
 export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
@@ -105,3 +108,4 @@ export interface VideoEffectConfig {
   strength?: number; // 0..1 stabilization strength
   cropZoom?: number; // 0..1 crop/zoom amount
 }
+export type TrimMode = 'normal' | 'ripple' | 'roll' | 'slip' | 'slide';

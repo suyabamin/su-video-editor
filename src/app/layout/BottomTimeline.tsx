@@ -25,6 +25,9 @@ export function BottomTimeline() {
   const lastAddedClipId = useEditorStore((s) => s.lastAddedClipId);
   const editMessages = useEditorStore((s) => s.editMessages);
   const clearEditMessages = useEditorStore((s) => s.clearEditMessages);
+  const markers = useEditorStore((s) => s.markers);
+  const setPlayhead = useEditorStore((s) => s.setPlayhead);
+  const removeMarkerById = useEditorStore((s) => s.removeMarkerById);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -92,6 +95,22 @@ export function BottomTimeline() {
               className="cf-timeline-surface"
               style={{ width: `${trackWidthPx + TRACK_LABEL_WIDTH_PX}px`, minWidth: '100%' }}
             >
+              {markers.length > 0 && (
+                <div className="cf-marker-row" aria-label="Markers">
+                  <div className="cf-track-label cf-ruler-spacer" />
+                  <div className="cf-marker-lane">
+                    {markers.map((marker) => (
+                      <span key={marker.id} className="cf-marker" style={{ left: `${secondsToPixels(marker.time, zoom)}px` }}>
+                        <button type="button" className="cf-marker-btn" aria-label={`Go to ${marker.label}`}
+                          title={`${marker.label} ${formatTimecode(marker.time)}`}
+                          onClick={() => setPlayhead(marker.time)}>◆</button>
+                        <button type="button" className="cf-marker-remove" aria-label={`Remove ${marker.label}`}
+                          onClick={() => removeMarkerById(marker.id)}>×</button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="cf-ruler-row">
                 <div className="cf-track-label cf-ruler-spacer" />
                 <div className="cf-ruler-lane">

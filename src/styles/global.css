@@ -1619,3 +1619,18 @@ body,
     flex: none;
   }
 }
+
+/* Phase 2: thumbnails, waveform, markers, trim modes */
+.cf-clip-thumbs { position:absolute; inset:0; display:flex; overflow:hidden; opacity:.55; pointer-events:none; }
+.cf-clip-thumb { flex:1 1 0; min-width:0; height:100%; object-fit:cover; }
+.cf-clip-waveform { position:absolute; left:0; right:0; bottom:0; width:100%; height:55%; pointer-events:none; }
+.cf-clip-waveform rect { fill: rgba(255,255,255,.75); }
+.cf-clip-block { overflow:hidden; }
+.cf-clip-name { position:relative; z-index:1; }
+.cf-trim-modes { display:inline-flex; gap:2px; flex-wrap:wrap; }
+.cf-marker-row { display:flex; height:18px; }
+.cf-marker-lane { position:relative; flex:1; }
+.cf-marker { position:absolute; top:0; transform:translateX(-50%); display:inline-flex; align-items:center; }
+.cf-marker-btn { background:none; border:none; color:#f5c542; cursor:pointer; font-size:11px; padding:0 1px; min-height:18px; }
+.cf-marker-remove { background:none; border:none; color:var(--cf-text-muted, #9aa); cursor:pointer; font-size:11px; padding:0 1px; min-height:18px; }
+.cf-tool-razor .cf-clip-block { cursor: crosshair; }

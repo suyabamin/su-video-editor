@@ -17,7 +17,10 @@ export interface AudioMappingInput {
 /** Resolve the first unmuted audio clip (Audio 1 then Audio 2) at playhead. */
 export function resolveAudioSource(state: AudioMappingInput, playhead: number): AudioSource | null {
   const allClips = Object.values(state.clips);
-  const audioTracks = state.tracks.filter((track) => track.kind === 'audio' && !track.muted);
+  const anySolo = state.tracks.some((t) => t.solo);
+  const audioTracks = state.tracks.filter(
+    (track) => track.kind === 'audio' && !track.muted && (!anySolo || track.solo),
+  );
 
   for (const track of audioTracks) {
     const clip = clipAtTime(allClips, track.clipIds, playhead);

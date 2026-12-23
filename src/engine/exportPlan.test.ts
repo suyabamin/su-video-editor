@@ -524,3 +524,27 @@ describe('buildExportPlan', () => {
     });
   });
 });
+
+describe('hidden and solo export parity', () => {
+  const clip = (id: string, trackId: string, mediaId: string): Clip => ({
+    id, trackId, mediaId, startOnTimeline: 0, inPoint: 0, outPoint: 4,
+  });
+  it('hidden video track exports no picture but keeps audio and duration', () => {
+    const tracks: Track[] = [{ id: 'video-1', kind: 'video', name: 'Video 1', clipIds: ['c1'], muted: false, locked: false, hidden: true }];
+    const plan = buildExportPlan({ tracks, clips: { c1: clip('c1', 'video-1', 'v1') }, media: baseMedia, resolution: '720p' });
+    if ('error' in plan) throw new Error(plan.error);
+    expect(plan.videoSegments).toHaveLength(0);
+    expect(plan.audioSegments).toHaveLength(1);
+    expect(plan.duration).toBe(4);
+  });
+  it('solo audio track silences other audio in export', () => {
+    const tracks: Track[] = [
+      { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: ['c1'], muted: false, locked: false, solo: true },
+      { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: ['c2'], muted: false, locked: false },
+    ];
+    const plan = buildExportPlan({ tracks, clips: { c1: clip('c1', 'audio-1', 'a1'), c2: clip('c2', 'audio-2', 'a1') }, media: baseMedia, resolution: '720p' });
+    if ('error' in plan) throw new Error(plan.error);
+    expect(plan.audioSegments).toHaveLength(1);
+    expect(plan.audioSegments[0].timelineStart).toBe(0);
+  });
+});

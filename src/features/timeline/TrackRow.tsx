@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { withTextDefaults } from '../../engine/clipDefaults.ts';
 import { clipEnd, clipTimelineDuration } from '../../engine/clipOps.ts';
+import { peaksForRange } from '../../engine/waveform.ts';
 import { pixelsToSeconds, secondsToPixels } from '../../engine/timeline.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
@@ -58,6 +59,8 @@ export function TrackRow({ track }: TrackRowProps) {
   const snapEnabled = useEditorStore((s) => s.snapEnabled);
   const selectClip = useEditorStore((s) => s.selectClip);
   const trimClip = useEditorStore((s) => s.trimClip);
+  const trimMode = useEditorStore((s) => s.trimMode);
+  const applyTrimTool = useEditorStore((s) => s.applyTrimTool);
   const moveClipTo = useEditorStore((s) => s.moveClipTo);
   const splitClipAt = useEditorStore((s) => s.splitClipAt);
   const addClipToTrack = useEditorStore((s) => s.addClipToTrack);
@@ -77,10 +80,13 @@ export function TrackRow({ track }: TrackRowProps) {
       const finalDeltaPx = event.clientX - drag.startX;
       const deltaSec = pixelsToSeconds(finalDeltaPx, zoom);
 
-      if (drag.mode === 'trim-left') {
-        trimClip(drag.clipId, 'left', drag.initialStart + deltaSec);
-      } else if (drag.mode === 'trim-right') {
-        trimClip(drag.clipId, 'right', drag.initialEnd + deltaSec);
+      if (drag.mode === 'trim-left' || drag.mode === 'trim-right') {
+        const edge = drag.mode === 'trim-left' ? 'left' : 'right';
+        const value = edge === 'left' ? drag.initialStart + deltaSec : drag.initialEnd + deltaSec;
+        if (trimMode === 'ripple' || trimMode === 'roll') applyTrimTool(drag.clipId, edge, value);
+        else trimClip(drag.clipId, edge, value);
+      } else if ((trimMode === 'slip' || trimMode === 'slide') && Math.abs(finalDeltaPx) >= DRAG_THRESHOLD_PX) {
+        applyTrimTool(drag.clipId, 'body', deltaSec);
       } else if (Math.abs(finalDeltaPx) >= DRAG_THRESHOLD_PX) {
         let targetStart = Math.max(0, drag.initialStart + deltaSec);
         if (snapEnabled) {
@@ -110,7 +116,7 @@ export function TrackRow({ track }: TrackRowProps) {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [drag, moveClipTo, trimClip, zoom, snapEnabled]);
+  }, [drag, moveClipTo, trimClip, zoom, snapEnabled, trimMode, applyTrimTool]);
 
   const laneWidthPx = Math.max(0, secondsToPixels(timelineDuration, zoom));
 
@@ -255,6 +261,21 @@ export function TrackRow({ track }: TrackRowProps) {
                 <span className="cf-fx-badge" title="Effects applied">
                   fx
                 </span>
+              )}
+              {asset?.thumbnailUrls && asset.thumbnailUrls.length > 0 && (
+                <span className="cf-clip-thumbs" aria-hidden="true">
+                  {asset.thumbnailUrls.map((url, i) => (
+                    <img key={i} src={url} alt="" className="cf-clip-thumb" />
+                  ))}
+                </span>
+              )}
+              {asset?.peaks && asset.peaks.length > 0 && (
+                <svg className="cf-clip-waveform" aria-hidden="true" preserveAspectRatio="none"
+                  viewBox={`0 0 ${Math.max(1, peaksForRange(asset.peaks, asset.durationSec, clip.inPoint, clip.outPoint).length)} 100`}>
+                  {peaksForRange(asset.peaks, asset.durationSec, clip.inPoint, clip.outPoint).map((peak, i) => (
+                    <rect key={i} x={i} y={50 - peak * 48} width={0.8} height={Math.max(2, peak * 96)} />
+                  ))}
+                </svg>
               )}
               <span className="cf-clip-name">{label}</span>
               {isSelected && (

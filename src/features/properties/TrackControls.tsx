@@ -9,6 +9,7 @@ export function TrackControls({ track }: TrackControlsProps) {
   const setTrackMuted = useEditorStore((s) => s.setTrackMuted);
   const setTrackLocked = useEditorStore((s) => s.setTrackLocked);
   const setTrackHidden = useEditorStore((s) => s.setTrackHidden);
+  const setTrackSolo = useEditorStore((s) => s.setTrackSolo);
 
   return (
     <div className="cf-track-controls">
@@ -34,6 +35,18 @@ export function TrackControls({ track }: TrackControlsProps) {
       >
         M
       </button>
+      {track.kind !== 'text' && (
+        <button
+          type="button"
+          className={`cf-track-btn${track.solo ? ' cf-btn-active' : ''}`}
+          aria-label={`Solo ${track.name}`}
+          aria-pressed={Boolean(track.solo)}
+          title={track.solo ? 'Unsolo track' : 'Solo track (only solo tracks are heard)'}
+          onClick={() => setTrackSolo(track.id, !track.solo)}
+        >
+          S
+        </button>
+      )}
       <button
         type="button"
         className={`cf-track-btn${track.locked ? ' cf-btn-active' : ''}`}

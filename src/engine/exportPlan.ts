@@ -112,10 +112,13 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const warnings: string[] = [];
   let maxDuration = 0;
 
+  const anySolo = input.tracks.some((t) => t.solo);
   for (const track of input.tracks) {
     if (track.muted && track.kind !== 'video') {
       continue;
     }
+    // Solo: only solo tracks contribute audio; hidden video/text excluded below.
+    const audioAudible = !anySolo || Boolean(track.solo);
 
     const trackClips = track.clipIds
       .map((id) => input.clips[id])
@@ -123,6 +126,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       .sort((a, b) => a.startOnTimeline - b.startOnTimeline);
 
     if (track.kind === 'text') {
+      if (track.hidden) {
+        for (const clip of trackClips) maxDuration = Math.max(maxDuration, clipEnd(clip));
+        continue;
+      }
       for (const clip of trackClips) {
         const start = clip.startOnTimeline;
         const end = clipEnd(clip);
@@ -167,7 +174,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
         maxDuration = end;
       }
 
-      if (track.kind === 'video' && (asset.kind === 'video' || asset.kind === 'image')) {
+      if (track.kind === 'video' && !track.hidden && (asset.kind === 'video' || asset.kind === 'image')) {
         const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
         videoSegments.push({
           mediaId: asset.id,
@@ -191,7 +198,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           transitionInSec: safeTransitionSec,
           videoEffects: clip.videoEffects,
         });
-        if (asset.kind === 'video' && !track.muted) {
+        if (asset.kind === 'video' && !track.muted && audioAudible) {
           audioSegments.push({
             mediaId: asset.id,
             sourceUrl: asset.url,
@@ -207,7 +214,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             audioEffects: clip.audioEffects,
           });
         }
-      } else if (track.kind === 'audio' && asset.kind === 'audio') {
+      } else if (
+        (track.kind === 'audio' && asset.kind === 'audio' && audioAudible) ||
+        (track.kind === 'video' && track.hidden && asset.kind === 'video' && !track.muted && audioAudible)
+      ) {
         audioSegments.push({
           mediaId: asset.id,
           sourceUrl: asset.url,
