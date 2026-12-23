@@ -106,7 +106,7 @@ describe('ExportDialog and TopBar Export button', () => {
       'Could not probe audio stream for in.0; treating as video-only.',
     );
     fireEvent.click(downloadBtn);
-    expect(downloadSpy).toHaveBeenCalledWith(outputBlob, expect.stringMatching(/^clipforge-720p-/));
+    expect(downloadSpy).toHaveBeenCalledWith(outputBlob, expect.stringMatching(/^clipforge-hd-720p-/));
   });
 
   it('shows error message with role="alert" when export fails', async () => {

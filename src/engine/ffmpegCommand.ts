@@ -1,4 +1,5 @@
-import { EXPORT_FPS, type AdjustmentSegment, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
+import type { AdjustmentSegment, AudioSegment, ExportPlan, VideoSegment } from './exportPlan.ts';
+import { exportExtension, isAudioOnlyFormat, normalizeExportSettings } from './exportSettings.ts';
 import { hexToRgb, normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { ffmpegKeyframeExpression, hasKeyframes } from './keyframes.ts';
 import { evaluateCurve, normalizeColorGrade, HSL_HUES } from './colorGrade.ts';
@@ -21,7 +22,7 @@ export interface FFmpegCommandSpec {
   args: string[];
   inputs: FFmpegInputFile[];
   textPngs: FFmpegTextPng[];
-  outputName: 'out.mp4';
+  outputName: string;
 }
 
 interface VideoInputEntry {
@@ -475,6 +476,13 @@ export function buildFFmpegCommand(
   const duration = Math.max(0.1, plan.duration);
   const durationStr = formatSeconds(duration);
   const { width, height } = plan.resolution;
+  const settings = normalizeExportSettings({
+    ...(plan.settings ?? {}),
+    width,
+    height,
+  });
+  const fps = settings.fps;
+  const audioOnly = isAudioOnlyFormat(settings.format);
 
   const args: string[] = [];
   const inputs: FFmpegInputFile[] = [];
@@ -482,16 +490,18 @@ export function buildFFmpegCommand(
   const filters: string[] = [];
 
   // Input 0: black base canvas at target resolution and frame rate.
-  args.push(
-    '-f',
-    'lavfi',
-    '-i',
-    `color=c=black:s=${width}x${height}:r=${EXPORT_FPS}:d=${durationStr}`,
-  );
+  if (!audioOnly) {
+    args.push(
+      '-f',
+      'lavfi',
+      '-i',
+      `color=c=black:s=${width}x${height}:r=${fps}:d=${durationStr}`,
+    );
+  }
 
   // Inputs 1..V: video and image segments (Video 1 then Video 2).
   let nextFileIdx = 0;
-  let nextStreamIdx = 1;
+  let nextStreamIdx = audioOnly ? 0 : 1;
   let currentVideoLabel = '0:v';
   const videoEntries: VideoInputEntry[] = [];
   const compositeItems: Array<{
@@ -506,7 +516,7 @@ export function buildFFmpegCommand(
     index: number;
   }> = [];
 
-  for (let i = 0; i < plan.videoSegments.length; i += 1) {
+  for (let i = 0; i < (audioOnly ? 0 : plan.videoSegments.length); i += 1) {
     const seg = plan.videoSegments[i];
     const fileName = `in.${nextFileIdx}`;
     const streamIdx = nextStreamIdx;
@@ -537,7 +547,12 @@ export function buildFFmpegCommand(
       ...buildVideoEffectFilters(seg),
       ...buildVideoEnhancementFilters(seg.videoEffects ?? []),
     ];
-    const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+    const scalePad =
+      settings.aspectMode === 'fill'
+        ? `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1`
+        : settings.aspectMode === 'stretch'
+          ? `scale=${width}:${height},setsar=1`
+          : `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
     // Phase 3 crop + keyframed motion (preview parity via same keyframe math).
     const crop = seg.crop;
     const cropOp =
@@ -598,7 +613,7 @@ export function buildFFmpegCommand(
 
     const videoTail = [
       setptsExpr,
-      `fps=${EXPORT_FPS}`,
+      `fps=${fps}`,
       ...transformOps,
       ...(cropOp ? [cropOp] : []),
       ...effectOps,
@@ -657,7 +672,7 @@ export function buildFFmpegCommand(
     });
   }
 
-  for (let aIdx = 0; aIdx < (plan.adjustmentSegments ?? []).length; aIdx += 1) {
+  for (let aIdx = 0; aIdx < (audioOnly ? 0 : (plan.adjustmentSegments ?? []).length); aIdx += 1) {
     const adjustment = (plan.adjustmentSegments ?? [])[aIdx];
     compositeItems.push({
       order: adjustment.order,
@@ -707,13 +722,13 @@ export function buildFFmpegCommand(
     compositeStep += 1;
   }
 
-  if (compositeItems.length === 0) {
+  if (!audioOnly && compositeItems.length === 0) {
     filters.push('[0:v]null[vout]');
     currentVideoLabel = 'vout';
   }
 
   // Text overlays: loop transparent PNG inputs (txt<N>.png) after video overlays.
-  const textSegments = plan.textSegments ?? [];
+  const textSegments = audioOnly ? [] : (plan.textSegments ?? []);
   for (let tIdx = 0; tIdx < textSegments.length; tIdx += 1) {
     const tseg = textSegments[tIdx];
     const pngName = `txt${tIdx}.png`;
@@ -753,12 +768,12 @@ export function buildFFmpegCommand(
   // Audio segments: reuse video input for embedded audio or register standalone audio input.
   const audioParts: Array<{ label: string; role: 'voice' | 'music' | 'none' }> = [];
 
-  for (const aseg of plan.audioSegments) {
+  for (const aseg of settings.format === 'gif' ? [] : plan.audioSegments) {
     let inputName: string;
     let streamIdx: number;
     let isStandalone = false;
 
-    if (aseg.fromVideoClipId !== undefined) {
+    if (aseg.fromVideoClipId !== undefined && !audioOnly) {
       const matched = findMatchingVideoEntry(
         videoEntries,
         aseg.mediaId,
@@ -838,39 +853,55 @@ export function buildFFmpegCommand(
     filters.push(
       `${finalLabels.join('')}amix=inputs=${finalLabels.length}:duration=longest:normalize=0${masterOps ? ',' + masterOps : ''},apad,atrim=0:${durationStr}[aout]`,
     );
-  } else {
+  } else if (settings.format !== 'gif') {
     const silentStreamIdx = nextStreamIdx;
     args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
     filters.push(`[${silentStreamIdx}:a]atrim=0:${durationStr},asetpts=PTS-STARTPTS[aout]`);
   }
 
-  const outputName = 'out.mp4' as const;
+  const outputName = `out.${exportExtension(settings.format)}`;
 
-  args.push(
-    '-filter_complex',
-    filters.join(';'),
-    '-map',
-    `[${currentVideoLabel}]`,
-    '-map',
-    '[aout]',
-    '-t',
-    durationStr,
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-crf',
-    '23',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '128k',
-    '-movflags',
-    '+faststart',
-    outputName,
-  );
+  if (settings.format === 'gif') {
+    filters.push(
+      `[${currentVideoLabel}]fps=${fps},split[gifbase][gifpal];[gifpal]palettegen=stats_mode=diff[palette];[gifbase][palette]paletteuse=dither=bayer:bayer_scale=5[gifout]`,
+    );
+    currentVideoLabel = 'gifout';
+  }
+
+  args.push('-filter_complex', filters.join(';'));
+  if (!audioOnly) {
+    args.push('-map', `[${currentVideoLabel}]`);
+  }
+  if (settings.format !== 'gif') {
+    args.push('-map', '[aout]');
+  }
+  args.push('-t', durationStr);
+
+  if (settings.format === 'mp4') {
+    args.push(
+      '-c:v', 'libx264', '-preset', 'veryfast',
+      '-b:v', `${settings.videoBitrateKbps}k`,
+      '-maxrate', `${Math.round(settings.videoBitrateKbps * 1.5)}k`,
+      '-bufsize', `${settings.videoBitrateKbps * 2}k`,
+      '-pix_fmt', 'yuv420p', '-r', String(fps),
+      '-c:a', 'aac', '-b:a', `${settings.audioBitrateKbps}k`,
+      '-movflags', '+faststart',
+    );
+  } else if (settings.format === 'webm') {
+    args.push(
+      '-c:v', 'libvpx', '-b:v', `${settings.videoBitrateKbps}k`,
+      '-deadline', 'realtime', '-cpu-used', '8',
+      '-pix_fmt', 'yuv420p', '-r', String(fps),
+      '-c:a', 'libvorbis', '-b:a', `${settings.audioBitrateKbps}k`,
+    );
+  } else if (settings.format === 'gif') {
+    args.push('-loop', '0');
+  } else if (settings.format === 'mp3') {
+    args.push('-vn', '-c:a', 'libmp3lame', '-b:a', `${settings.audioBitrateKbps}k`);
+  } else {
+    args.push('-vn', '-c:a', 'pcm_s16le');
+  }
+  args.push(outputName);
 
   return {
     args,

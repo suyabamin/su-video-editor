@@ -1,4 +1,10 @@
 import { buildExportPlan, type ResolutionPreset } from '../../engine/exportPlan.ts';
+import {
+  exportExtension,
+  exportMimeType,
+  normalizeExportSettings,
+  type ExportSettings,
+} from '../../engine/exportSettings.ts';
 import { buildFFmpegCommand } from '../../engine/ffmpegCommand.ts';
 import type { CubeLut } from '../../engine/lut.ts';
 import type { Clip, ClipId, MasterAudioSettings, MediaAsset, MediaId, Track } from '../../engine/types.ts';
@@ -23,7 +29,7 @@ export type ExportTask = Promise<Blob> & {
 
 /** Format default local export filename: clipforge-<resolution>-<YYYYMMDD-HHMM>.mp4 */
 export function defaultExportFilename(
-  resolution: ResolutionPreset,
+  resolutionOrSettings: ResolutionPreset | Partial<ExportSettings>,
   now: Date = new Date(),
 ): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
@@ -32,7 +38,15 @@ export function defaultExportFilename(
   const d = pad(now.getDate());
   const hh = pad(now.getHours());
   const mm = pad(now.getMinutes());
-  return `clipforge-${resolution}-${y}${m}${d}-${hh}${mm}.mp4`;
+  if (typeof resolutionOrSettings === 'string') {
+    return `clipforge-${resolutionOrSettings}-${y}${m}${d}-${hh}${mm}.mp4`;
+  }
+  const settings = normalizeExportSettings(resolutionOrSettings);
+  const label =
+    settings.presetId && settings.presetId !== 'custom'
+      ? settings.presetId
+      : `${settings.width}x${settings.height}`;
+  return `clipforge-${label}-${y}${m}${d}-${hh}${mm}.${exportExtension(settings.format)}`;
 }
 
 /** Trigger a local file download via Blob URL and revoke it after 1 second. */
@@ -53,7 +67,7 @@ export function downloadBlob(blob: Blob, filename: string): void {
 /** Run timeline MP4 export inside a module Web Worker and expose cancel() and getWarnings(). */
 export function startExport(
   input: ExportInput,
-  resolution: ResolutionPreset,
+  resolutionOrSettings: ResolutionPreset | Partial<ExportSettings>,
   onProgress?: (percent: number) => void,
 ): ExportTask {
   const plan = buildExportPlan({
@@ -62,7 +76,9 @@ export function startExport(
     media: input.media,
     luts: input.luts,
     audioMaster: input.audioMaster,
-    resolution,
+    ...(typeof resolutionOrSettings === 'string'
+      ? { resolution: resolutionOrSettings }
+      : { settings: resolutionOrSettings }),
   });
 
   if ('error' in plan) {
@@ -107,7 +123,7 @@ export function startExport(
 
       if (message.type === 'done') {
         workerWarnings = message.warnings ? [...message.warnings] : [];
-        resolve(new Blob([new Uint8Array(message.data)], { type: 'video/mp4' }));
+        resolve(new Blob([new Uint8Array(message.data)], { type: exportMimeType(plan.settings?.format ?? 'mp4') }));
       } else if (message.type === 'cancelled') {
         reject(new Error('Export cancelled.'));
       } else {

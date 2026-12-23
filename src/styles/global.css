@@ -1383,7 +1383,9 @@ body,
 }
 
 .cf-export-dialog {
-  width: min(440px, 92vw);
+  width: min(560px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
   background: var(--cf-surface);
   color: var(--cf-text);
   border: 1px solid var(--cf-border-strong);
@@ -1421,6 +1423,27 @@ body,
   font-size: 11.5px;
 }
 
+.cf-export-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+}
+.cf-export-queue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--cf-muted);
+}
+.cf-export-field input[type='number'] {
+  width: 110px;
+  padding: 4px 8px;
+  border: 1px solid var(--cf-border-strong);
+  border-radius: 3px;
+  background: #141417;
+  color: var(--cf-text);
+}
 .cf-export-field select {
   padding: 4px 8px;
   border: 1px solid var(--cf-border-strong);
@@ -1686,3 +1709,7 @@ body,
   border-color: #a58fe0;
 }
 .cf-compositing-panel input[type='color'] { width: 52px; min-height: 32px; padding: 2px; }
+
+@media (max-width: 560px) {
+  .cf-export-grid { grid-template-columns: 1fr; }
+}
