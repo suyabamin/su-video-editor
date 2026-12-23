@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   withClipDefaults,
   withEffectDefaults,
@@ -437,6 +437,21 @@ function TextPropertiesForm({ clip }: TextPropertiesFormProps) {
     setTextProps(clip.id, { text: textStr });
   };
 
+  // Clicking another clip unmounts this form before blur fires, which used
+  // to silently discard typed text. Commit any pending edit on unmount.
+  const pendingTextRef = useRef(textStr);
+  useEffect(() => {
+    const clipId = clip.id;
+    const initialText = clip.text;
+    return () => {
+      if (pendingTextRef.current !== initialText) {
+        setTextProps(clipId, { text: pendingTextRef.current });
+      }
+    };
+    // Run once per mounted form (keyed by clip); refs carry the latest text.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const commitTextKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       commitText();
@@ -488,7 +503,10 @@ function TextPropertiesForm({ clip }: TextPropertiesFormProps) {
             type="text"
             aria-label="Text content"
             value={textStr}
-            onChange={(e) => setTextStr(e.target.value)}
+            onChange={(e) => {
+              setTextStr(e.target.value);
+              pendingTextRef.current = e.target.value;
+            }}
             onBlur={commitText}
             onKeyDown={commitTextKeyDown}
           />
