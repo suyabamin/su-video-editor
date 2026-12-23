@@ -18,6 +18,10 @@ export function EditToolbar() {
   const rippleDeleteSelectedClip = useEditorStore((s) => s.rippleDeleteSelectedClip);
   const setSnapEnabled = useEditorStore((s) => s.setSnapEnabled);
   const undo = useEditorStore((s) => s.undo);
+  const trimMode = useEditorStore((s) => s.trimMode);
+  const setTrimMode = useEditorStore((s) => s.setTrimMode);
+  const addMarkerAtPlayhead = useEditorStore((s) => s.addMarkerAtPlayhead);
+  const jumpToMarker = useEditorStore((s) => s.jumpToMarker);
   const redo = useEditorStore((s) => s.redo);
 
   const canUndo = checkCanUndo(history);
@@ -80,6 +84,22 @@ export function EditToolbar() {
         if (key === 's') {
           event.preventDefault();
           useEditorStore.getState().splitClipAtPlayhead();
+          return;
+        }
+        if (key === 'm') {
+          event.preventDefault();
+          if (event.shiftKey) useEditorStore.getState().jumpToMarker('next');
+          else useEditorStore.getState().addMarkerAtPlayhead();
+          return;
+        }
+        if (key === 'q') {
+          event.preventDefault();
+          useEditorStore.getState().rippleTrimSelectedToPlayhead('left');
+          return;
+        }
+        if (key === 'w') {
+          event.preventDefault();
+          useEditorStore.getState().rippleTrimSelectedToPlayhead('right');
           return;
         }
         if (key === 'v') {
@@ -182,6 +202,22 @@ export function EditToolbar() {
       >
         Delete
       </button>
+      <span className="cf-trim-modes" role="group" aria-label="Trim mode">
+        {(['normal', 'ripple', 'roll', 'slip', 'slide'] as const).map((mode) => (
+          <button key={mode} type="button"
+            className={`cf-btn${trimMode === mode ? ' cf-btn-active' : ''}`}
+            aria-label={`Trim mode ${mode}`} aria-pressed={trimMode === mode}
+            title={mode === 'normal' ? 'Normal trim/move' : `${mode[0].toUpperCase()}${mode.slice(1)} trim (drag clip ${mode === 'slip' || mode === 'slide' ? 'body' : 'edge'})`}
+            onClick={() => setTrimMode(mode)}>
+            {mode[0].toUpperCase() + mode.slice(1)}
+          </button>
+        ))}
+      </span>
+      <button type="button" className="cf-btn" aria-label="Add marker" title="Add marker at playhead (M)" onClick={addMarkerAtPlayhead}>
+        Marker
+      </button>
+      <button type="button" className="cf-btn" aria-label="Previous marker" onClick={() => jumpToMarker('prev')}>|◀</button>
+      <button type="button" className="cf-btn" aria-label="Next marker" title="Next marker (Shift+M)" onClick={() => jumpToMarker('next')}>▶|</button>
       <button type="button" className="cf-btn" disabled={!canUndo} onClick={undo}>
         Undo
       </button>

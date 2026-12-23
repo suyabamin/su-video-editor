@@ -17,6 +17,10 @@ import {
   toggleFlip,
   trimLeft,
   trimRight,
+  rippleTrim,
+  rollEdit,
+  slipClip,
+  slideClip,
 } from '../engine/clipOps.ts';
 import type {
   AudioEffectConfig,
@@ -32,6 +36,7 @@ import type {
   Track,
   TrackId,
   TransitionKind,
+  TrimMode,
   VideoEffectConfig,
 } from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
@@ -44,6 +49,10 @@ import {
   type WorkspacePreset,
 } from '../lib/panelResize.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
+import { generateThumbnails } from '../engine/thumbnails.ts';
+import { generateWaveformPeaks } from '../engine/waveform.ts';
+import { addMarker, nextMarker, prevMarker, removeMarker, type Marker } from '../engine/markers.ts';
+export type { Marker };
 import {
   createHistory,
   push,
@@ -251,6 +260,8 @@ export interface EditorState {
   showRightPanel: boolean;
   workspace: WorkspacePreset;
   panelSizes: PanelSizes;
+  markers: Marker[];
+  trimMode: TrimMode;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
@@ -293,6 +304,13 @@ export interface EditorState {
   setTrackMuted: (trackId: TrackId, muted: boolean) => void;
   setTrackLocked: (trackId: TrackId, locked: boolean) => void;
   setTrackHidden: (trackId: TrackId, hidden: boolean) => void;
+  setTrackSolo: (trackId: TrackId, solo: boolean) => void;
+  setTrimMode: (mode: TrimMode) => void;
+  addMarkerAtPlayhead: () => void;
+  removeMarkerById: (id: string) => void;
+  jumpToMarker: (direction: 'next' | 'prev') => void;
+  applyTrimTool: (id: ClipId, edge: 'left' | 'right' | 'body', value: number) => void;
+  rippleTrimSelectedToPlayhead: (edge: 'left' | 'right') => void;
   addTextClip: (startOnTimeline?: number) => void;
   setClipSpeed: (id: ClipId, speed: number) => void;
   setTextProps: (id: ClipId, patch: TextClipPatch) => void;
@@ -344,6 +362,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   showRightPanel: true,
   workspace: 'editing',
   panelSizes: { ...DEFAULT_PANEL_SIZES },
+  markers: [],
+  trimMode: 'normal',
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -404,6 +424,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         importWarnings: warnings,
       };
     });
+
+    // Session-only visuals: thumbnails + waveform peaks in memory, never stored.
+    for (const asset of addedAssets) {
+      void (async () => {
+        try {
+          const [thumbnailUrls, peaks] = await Promise.all([
+            generateThumbnails(asset),
+            asset.kind === 'image' ? Promise.resolve([]) : generateWaveformPeaks(asset.url),
+          ]);
+          if (thumbnailUrls.length === 0 && peaks.length === 0) return;
+          set((state) => {
+            const current = state.media[asset.id];
+            if (!current) return state;
+            return { media: { ...state.media, [asset.id]: { ...current, thumbnailUrls, peaks } } };
+          });
+        } catch { /* visuals are optional */ }
+      })();
+    }
   },
 
   removeMedia: (id: MediaId) => {
@@ -494,6 +532,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       sourceOut: null,
       sequenceMarkIn: null,
       sequenceMarkOut: null,
+      markers: [],
     });
   },
 
@@ -1286,6 +1325,69 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       lastAddedClipId: null,
       editMessages: [],
     });
+  },
+
+  setTrackSolo: (trackId: TrackId, solo: boolean) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || Boolean(track.solo) === solo) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, solo } : t)),
+      history: nextHistory, lastAddedClipId: null, editMessages: [],
+    });
+  },
+
+  setTrimMode: (mode: TrimMode) => set({ trimMode: mode }),
+
+  addMarkerAtPlayhead: () => {
+    const state = get();
+    const marker = { id: crypto.randomUUID(), time: state.playhead, label: `Marker ${state.markers.length + 1}` };
+    set({ markers: addMarker(state.markers, marker) });
+  },
+
+  removeMarkerById: (id: string) => set((state) => ({ markers: removeMarker(state.markers, id) })),
+
+  jumpToMarker: (direction: 'next' | 'prev') => {
+    const state = get();
+    const target = direction === 'next' ? nextMarker(state.markers, state.playhead) : prevMarker(state.markers, state.playhead);
+    if (target) set({ playhead: clamp(target.time, 0, state.timelineDuration), isPlaying: false });
+  },
+
+  applyTrimTool: (id: ClipId, edge: 'left' | 'right' | 'body', value: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) { set({ editMessages: [`${track.name} is locked.`] }); return; }
+    const sourceDurations: Record<ClipId, number> = {};
+    for (const c of Object.values(state.clips)) sourceDurations[c.id] = getEffectiveSourceDuration(state.media[c.mediaId]);
+    let nextClips: Record<ClipId, Clip> | null = null;
+    if (state.trimMode === 'ripple' && edge !== 'body') {
+      nextClips = rippleTrim(state.clips, track?.clipIds ?? [], id, edge, value, sourceDurations[id]);
+    } else if (state.trimMode === 'roll' && edge !== 'body') {
+      nextClips = rollEdit(state.clips, track?.clipIds ?? [], id, edge, value, sourceDurations);
+    } else if (state.trimMode === 'slip' && edge === 'body') {
+      const slipped = slipClip(clip, value, sourceDurations[id]);
+      if (slipped) nextClips = { ...state.clips, [id]: slipped };
+    } else if (state.trimMode === 'slide' && edge === 'body') {
+      nextClips = slideClip(state.clips, track?.clipIds ?? [], id, value, sourceDurations);
+    }
+    if (!nextClips) { set({ editMessages: ['That trim is not possible here (source limits or no adjacent clip).'] }); return; }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextTracks = state.tracks.map((t) => t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips!) } : t);
+    const nextTimelineDuration = computeTimelineDuration(nextClips, state.media, state.selectedMediaId);
+    set({ clips: nextClips, tracks: nextTracks, history: nextHistory, timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration), lastAddedClipId: null, editMessages: [] });
+  },
+
+  rippleTrimSelectedToPlayhead: (edge: 'left' | 'right') => {
+    const state = get();
+    if (!state.selectedClipId) return;
+    const prevMode = state.trimMode;
+    set({ trimMode: 'ripple' });
+    get().applyTrimTool(state.selectedClipId, edge, state.playhead);
+    set({ trimMode: prevMode });
   },
 
   addTextClip: (startOnTimeline?: number) => {
