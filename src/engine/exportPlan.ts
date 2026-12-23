@@ -7,7 +7,16 @@ import {
 import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
 import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
-import type { Clip, ClipId, MediaAsset, MediaId, Track, TransitionKind } from './types.ts';
+import type {
+  AudioEffectConfig,
+  Clip,
+  ClipId,
+  MediaAsset,
+  MediaId,
+  Track,
+  TransitionKind,
+  VideoEffectConfig,
+} from './types.ts';
 
 export type ExportResolution = { width: number; height: number };
 
@@ -41,6 +50,7 @@ export interface VideoSegment {
   glow?: number;
   transitionIn?: TransitionKind;
   transitionInSec?: number;
+  videoEffects?: VideoEffectConfig[];
 }
 
 export interface AudioSegment {
@@ -55,6 +65,7 @@ export interface AudioSegment {
   fadeInSec?: number;
   fadeOutSec?: number;
   clipDuration?: number;
+  audioEffects?: AudioEffectConfig[];
 }
 
 export interface TextSegment {
@@ -99,11 +110,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const audioSegments: AudioSegment[] = [];
   const textSegments: TextSegment[] = [];
   const warnings: string[] = [];
-  let hasPreviewOnlyTransition = false;
   let maxDuration = 0;
 
   for (const track of input.tracks) {
-    if (track.muted) {
+    if (track.muted && track.kind !== 'video') {
       continue;
     }
 
@@ -158,9 +168,6 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       }
 
       if (track.kind === 'video' && (asset.kind === 'video' || asset.kind === 'image')) {
-        if (effects.transitionIn === 'slide' || effects.transitionIn === 'zoom') {
-          hasPreviewOnlyTransition = true;
-        }
         const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
         videoSegments.push({
           mediaId: asset.id,
@@ -182,8 +189,9 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           glow: effects.glow,
           transitionIn: effects.transitionIn,
           transitionInSec: safeTransitionSec,
+          videoEffects: clip.videoEffects,
         });
-        if (asset.kind === 'video') {
+        if (asset.kind === 'video' && !track.muted) {
           audioSegments.push({
             mediaId: asset.id,
             sourceUrl: asset.url,
@@ -196,6 +204,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             fadeInSec: normalized.fadeInSec,
             fadeOutSec: normalized.fadeOutSec,
             clipDuration: dur,
+            audioEffects: clip.audioEffects,
           });
         }
       } else if (track.kind === 'audio' && asset.kind === 'audio') {
@@ -210,13 +219,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           fadeInSec: normalized.fadeInSec,
           fadeOutSec: normalized.fadeOutSec,
           clipDuration: dur,
+          audioEffects: clip.audioEffects,
         });
       }
     }
-  }
-
-  if (hasPreviewOnlyTransition) {
-    warnings.push('Slide and zoom transitions are preview only for now.');
   }
 
   if (maxDuration > MAX_EXPORT_SECONDS) {

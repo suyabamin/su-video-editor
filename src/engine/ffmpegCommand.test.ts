@@ -412,3 +412,83 @@ describe('buildFFmpegCommand', () => {
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
 });
+
+describe('enhancement effects and slide/zoom export', () => {
+  it('builds sanitized audio/video enhancement filters without invalid params', () => {
+    const plan: ExportPlan = {
+      duration: 4,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          kind: 'video',
+          timelineStart: 0,
+          timelineEnd: 4,
+          sourceIn: 0,
+          videoEffects: [{ type: 'stabilizer', enabled: true, strength: 0.5, cropZoom: 0.1 }],
+        },
+      ],
+      audioSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          timelineStart: 0,
+          timelineEnd: 4,
+          sourceIn: 0,
+          fromVideoClipId: 'c1',
+          audioEffects: [
+            { type: 'stabilizer', enabled: true, targetLoudness: -16 },
+            { type: 'noise-remover', enabled: true, noiseThreshold: 80 },
+            { type: 'compressor', enabled: true, maxPeak: 0.5 },
+            { type: 'equalizer', enabled: true, strength: 0.5 },
+          ],
+        },
+      ],
+      warnings: [],
+    };
+    const joined = buildFFmpegCommand(plan).args.join(' ');
+    expect(joined).toContain('loudnorm=I=-16:TP=-1.5');
+    expect(joined).not.toContain(':P=');
+    expect(joined).toContain('highpass=f=80');
+    expect(joined).toContain('acompressor=threshold=0.5:ratio=4:attack=20:release=250');
+    expect(joined).toContain('equalizer=frequency=100:width_type=q:width=1:gain=3');
+    expect(joined).toContain("crop=w='trunc(iw*0.9/2)*2'");
+  });
+
+  it('exports slide and zoom transitions with floored tiny durations', () => {
+    const plan: ExportPlan = {
+      duration: 6,
+      resolution: { width: 1280, height: 720 },
+      videoSegments: [
+        {
+          mediaId: 'v1',
+          sourceUrl: 'blob:v1',
+          kind: 'video',
+          timelineStart: 0,
+          timelineEnd: 3,
+          sourceIn: 0,
+          transitionIn: 'slide',
+          transitionInSec: 0.0004,
+        },
+        {
+          mediaId: 'v2',
+          sourceUrl: 'blob:v2',
+          kind: 'video',
+          timelineStart: 3,
+          timelineEnd: 6,
+          sourceIn: 0,
+          transitionIn: 'zoom',
+          transitionInSec: 0.5,
+        },
+      ],
+      audioSegments: [],
+      warnings: [],
+    };
+    const joined = buildFFmpegCommand(plan).args.join(' ');
+    expect(joined).toContain("x='max(0,main_w*(1-(t-0)/0.01))'");
+    expect(joined).not.toContain('/0)');
+    expect(joined).toContain('eval=frame');
+    expect(joined).toContain("x='(main_w-overlay_w)/2'");
+  });
+});
