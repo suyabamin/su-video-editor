@@ -1,48 +1,30 @@
-import { clipTimelineDuration } from '../../engine/clipOps.ts';
-import { effectiveVolume } from '../../engine/playbackGain.ts';
-import { useEditorStore } from '../../store/editorStore.ts';
+import { useEffect, useState } from 'react';
+import { getMasterLevel } from '../../engine/audioGraph.ts';
+import { linearToDb } from '../../engine/audioMix.ts';
 
-/**
- * Stereo level meter reflecting the active timeline audio gain during playback.
- */
+/** Stereo master level meter fed by the preview Web Audio analyser. */
 export function AudioMeter() {
-  const isPlaying = useEditorStore((s) => s.isPlaying);
-  const playhead = useEditorStore((s) => s.playhead);
-  const tracks = useEditorStore((s) => s.tracks);
-  const clips = useEditorStore((s) => s.clips);
-  const media = useEditorStore((s) => s.media);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((n) => n + 1), 120);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  let level = 0;
-  if (isPlaying) {
-    for (const track of tracks) {
-      if (track.kind === 'text' || track.muted) continue;
-      for (const cid of track.clipIds) {
-        const clip = clips[cid];
-        if (!clip) continue;
-        const dur = clipTimelineDuration(clip);
-        if (playhead < clip.startOnTimeline || playhead > clip.startOnTimeline + dur) continue;
-        const asset = media[clip.mediaId];
-        if (!asset || asset.kind === 'image') continue;
-        const gain = effectiveVolume(clip, track, playhead - clip.startOnTimeline, dur);
-        level = Math.max(level, Math.min(1, gain * 0.72));
-      }
-    }
-  }
-
-  // Slight L/R variation when active for a realistic dual-channel visual.
-  const wobble = level > 0 ? Math.abs(Math.sin(playhead * 19.3)) * 0.16 : 0;
-  const leftPct = Math.round(Math.min(100, (level + wobble) * 100));
-  const rightPct = Math.round(Math.min(100, Math.max(0, level - wobble * 0.4) * 100));
+  const level = getMasterLevel();
+  const db = linearToDb(level.rms);
+  const pct = Math.round(Math.min(100, Math.max(0, ((db + 60) / 60) * 100)));
+  const peakDb = linearToDb(level.peak);
+  const peakPct = Math.round(Math.min(100, Math.max(0, ((peakDb + 60) / 60) * 100)));
 
   return (
     <div className="cf-audio-meter" aria-label="Audio level meter">
       <div className="cf-meter-label">0</div>
       <div className="cf-meter-bars">
         <div className="cf-meter-col">
-          <div className="cf-meter-fill" style={{ height: `${leftPct}%` }} />
+          <div className="cf-meter-fill" style={{ height: `${pct}%` }} />
         </div>
         <div className="cf-meter-col">
-          <div className="cf-meter-fill" style={{ height: `${rightPct}%` }} />
+          <div className="cf-meter-fill" style={{ height: `${peakPct}%` }} />
         </div>
       </div>
       <div className="cf-meter-label">dB</div>

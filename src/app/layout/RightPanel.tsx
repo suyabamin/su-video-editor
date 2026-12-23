@@ -1,3 +1,4 @@
+import { AudioMixer } from '../../features/effects/AudioMixer.tsx';
 import { ColorPanel } from '../../features/effects/ColorPanel.tsx';
 import { PropertiesPanel } from '../../features/properties/PropertiesPanel.tsx';
 import { useEditorStore } from '../../store/editorStore.ts';
@@ -39,10 +40,19 @@ export function RightPanel() {
           >
             Color
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rightTab === 'audio'}
+            className={`cf-tab${rightTab === 'audio' ? ' cf-tab-active' : ''}`}
+            onClick={() => setRightTab('audio')}
+          >
+            Audio
+          </button>
         </div>
       </div>
       <div className="cf-panel-body">
-        {rightTab === 'color' ? <ColorPanel /> : <PropertiesPanel />}
+        {rightTab === 'color' ? <ColorPanel /> : rightTab === 'audio' ? <AudioMixer /> : <PropertiesPanel />}
       </div>
     </aside>
   );
