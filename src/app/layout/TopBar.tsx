@@ -108,7 +108,13 @@ export function TopBar() {
                   type="button"
                   role="menuitem"
                   className="cf-menu-option"
-                  onClick={() => runAndClose(clearAll)}
+                  onClick={() =>
+                    runAndClose(() => {
+                      if (window.confirm('Clear this session? All imported media and edits will be discarded.')) {
+                        clearAll();
+                      }
+                    })
+                  }
                 >
                   <span>New Session</span>
                 </button>

@@ -8,6 +8,7 @@ import { PreviewCanvas } from './features/preview/PreviewCanvas.tsx';
 import { SourceMonitor } from './features/preview/SourceMonitor.tsx';
 import { Transport } from './features/preview/Transport.tsx';
 import { revokeAllBlobUrls } from './lib/blobUrls.ts';
+import { handleBeforeUnload } from './lib/sessionWarning.ts';
 import { useEditorStore } from './store/editorStore.ts';
 
 export default function App() {
@@ -21,6 +22,14 @@ export default function App() {
     return () => {
       revokeAllBlobUrls();
     };
+  }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      handleBeforeUnload(event, useEditorStore.getState());
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
   const handleFullscreen = () => {
@@ -49,6 +58,10 @@ export default function App() {
   return (
     <div className={shellClass}>
       <TopBar />
+      <p className="cf-session-notice" role="note">
+        Temporary session only — media and edits stay in this tab and are discarded on refresh or
+        close. Nothing is uploaded or saved.
+      </p>
       {showLeftPanel && <LeftPanel />}
 
       <main className="cf-preview">

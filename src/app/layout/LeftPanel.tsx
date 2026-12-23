@@ -60,7 +60,11 @@ export function LeftPanel() {
           <div className="cf-panel-controls" style={{ gap: '4px', paddingRight: '4px' }}>
             <ImportButton />
             {mediaCount > 0 && (
-              <button type="button" className="cf-btn" onClick={clearAll}>
+              <button type="button" className="cf-btn" onClick={() => {
+                if (window.confirm('Clear this session? All imported media and edits will be discarded.')) {
+                  clearAll();
+                }
+              }}>
                 Clear all
               </button>
             )}
