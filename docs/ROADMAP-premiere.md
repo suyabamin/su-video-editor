@@ -36,7 +36,7 @@
 | Color panel (Lumetri-style) / LUT | ❌ নেই | শুধু basic slider |
 | Audio mixer / per-track meter / ducking | ❌ নেই | AudioMeter আছে, mixer নেই |
 | Chroma key / mask / blend mode / adjustment layer / nested sequence | ❌ নেই | — |
-| Export preset / bitrate / fps / 4K / GIF | ❌ নেই | শুধু 720p/1080p fixed |
+| Export preset / bitrate / fps / 4K / GIF | ✅ আছে | Phase 7: preset/custom/range/queue, WebM VP8, MP3/WAV; 4K short clip verified |
 | Captions / proxy workflow | ❌ নেই | — |
 
 **Architecture সারসংক্ষেপ:** React 19 + TypeScript + Vite, Zustand store (`editorStore.ts` ~1,700 লাইন),
@@ -334,3 +334,10 @@ privacy নিয়ম অটুট (auto-caption opt-in warning সহ)।
 6. Session-only privacy অপরিবর্তিত — নতুন storage/upload যোগ নয়
 
 **পরের ধাপ:** Phase 1 (dark theme + workspace) দিয়ে শুরু করা — উপরে concrete task তালিকা তৈরি আছে।
+
+
+### Phase 7 verification (2026-12-24)
+
+- Presets: YouTube 1080p/4K, HD 720p, Reels/TikTok vertical 1080×1920 (fill), Facebook, WhatsApp small, WebM VP8, GIF, MP3/WAV audio-only; custom format/resolution/fps (24/25/30/60)/video+audio bitrate/aspect fit-fill-stretch, In–Out range, session-only export queue, estimated size.
+- Headless Chromium + synthetic noisy 4s media: 720p H.264 1280×720@30 4.000s; vertical 1080×1920@30 4.000s; GIF 640×360 12fps 47 frames; MP3 4.000s; 24fps low-bitrate 332 KB vs high-bitrate 4.53 MB (estimate ~313 KB / ~4.0 MB); WebM VP8+Vorbis 640×360 range 2.003s; 4K range 1s H.264 3840×2160@30 1.000s. All full-decode OK. Queue GIF+MP3 completed sequentially.
+- Honest limits: VP9 attempt failed in FFmpeg.wasm (memory/encoder), so WebM uses VP8; GIF size estimate is rough for noisy content; 4K long timelines may still run out of memory (warning shown); real-device/live Vercel unverified.
