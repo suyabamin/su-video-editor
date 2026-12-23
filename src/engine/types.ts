@@ -89,11 +89,53 @@ export interface Track {
   locked: boolean;
   hidden?: boolean; // video/text visibility toggle (default visible)
   solo?: boolean; // audio solo (default off)
+  /** Phase 5 track mixer chain (session-only project state). */
+  audioMix?: TrackAudioMix;
+}
+
+export type AudioTrackRole = 'none' | 'voice' | 'music';
+export type EqBandType = 'lowshelf' | 'peaking' | 'highshelf';
+
+export interface EqBand {
+  id: string;
+  type: EqBandType;
+  frequency: number; // Hz
+  gainDb: number; // -15..15
+  q: number; // 0.3..10
+  enabled: boolean;
+}
+
+export interface TrackAudioMix {
+  volumeDb: number; // fader, -60..12
+  pan: number; // -1 left .. 1 right
+  role: AudioTrackRole;
+  eq: EqBand[];
+  reverb: { enabled: boolean; mix: number; roomSize: number }; // mix/room 0..1
+  compressor: {
+    enabled: boolean;
+    thresholdDb: number;
+    ratio: number;
+    attackMs: number;
+    releaseMs: number;
+  };
+}
+
+export interface MasterAudioSettings {
+  volumeDb: number; // -60..12
+  normalize: { enabled: boolean; targetLufs: number };
+  limiter: { enabled: boolean; ceilingDb: number };
+  ducking: {
+    enabled: boolean;
+    amountDb: number; // target reduction 0..24
+    thresholdDb: number;
+    attackMs: number;
+    releaseMs: number;
+  };
 }
 
 export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
 export type LeftPanelTab = 'project' | 'effects';
-export type RightPanelTab = 'properties' | 'effects' | 'color';
+export type RightPanelTab = 'properties' | 'effects' | 'color' | 'audio';
 export type MonitorMode = 'dual' | 'source' | 'program';
 
 export type AudioEffectType = 'stabilizer' | 'noise-remover' | 'compressor' | 'equalizer';

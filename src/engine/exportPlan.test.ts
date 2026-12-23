@@ -102,7 +102,7 @@ describe('buildExportPlan', () => {
 
     expect(result.resolution).toEqual(RESOLUTIONS['1080p']);
     // Unmuted Video 1 clip produces its embedded audio segment; muted Audio 1 is skipped.
-    expect(result.audioSegments).toEqual([
+    expect(result.audioSegments).toMatchObject([
       {
         mediaId: 'v1',
         sourceUrl: 'blob:v1',
@@ -275,7 +275,7 @@ describe('buildExportPlan', () => {
     // Muting a video track silences its embedded audio but keeps the picture.
     expect(result.videoSegments).toHaveLength(2);
     expect(result.videoSegments.map((s) => s.kind)).toEqual(['video', 'image']);
-    expect(result.audioSegments).toEqual([
+    expect(result.audioSegments).toMatchObject([
       {
         mediaId: 'a1',
         sourceUrl: 'blob:a1',
@@ -347,7 +347,7 @@ describe('buildExportPlan', () => {
       flipH: true,
       flipV: false,
     });
-    expect(result.audioSegments).toEqual([
+    expect(result.audioSegments).toMatchObject([
       {
         mediaId: 'v1',
         sourceUrl: 'blob:v1',

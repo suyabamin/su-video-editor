@@ -420,7 +420,7 @@ export function PreviewCanvas() {
           key={asset.id}
           src={asset.url}
           preload="auto"
-          muted={false}
+          muted={hasClips}
           playsInline
           hidden
         />

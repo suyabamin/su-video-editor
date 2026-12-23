@@ -1,7 +1,8 @@
 import { EXPORT_FPS, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
 import { ffmpegKeyframeExpression, hasKeyframes } from './keyframes.ts';
 import { evaluateCurve, normalizeColorGrade, HSL_HUES } from './colorGrade.ts';
-import type { AudioEffectConfig, Clip, MediaId, VideoEffectConfig } from './types.ts';
+import type { AudioEffectConfig, Clip, MasterAudioSettings, MediaId, VideoEffectConfig } from './types.ts';
+import { dbToLinear, normalizeMasterAudio, normalizeTrackAudioMix, panGains } from './audioMix.ts';
 
 export interface FFmpegInputFile {
   name: string;
@@ -268,6 +269,67 @@ function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[
   return ops;
 }
 
+
+function buildTrackAudioFilters(aseg: AudioSegment, segDur: number): string[] {
+  const mix = normalizeTrackAudioMix(aseg.trackMix);
+  const ops: string[] = ['aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo'];
+  for (const band of mix.eq) {
+    if (!band.enabled || Math.abs(band.gainDb) < 0.01) continue;
+    const filterName = band.type === 'peaking' ? 'equalizer' : band.type;
+    ops.push(
+      `${filterName}=frequency=${formatSeconds(band.frequency)}:width_type=q:width=${formatSeconds(band.q)}:gain=${formatSigned(band.gainDb)}`,
+    );
+  }
+  if (mix.compressor.enabled) {
+    ops.push(
+      `acompressor=threshold=${formatSeconds(Math.max(0.000976563, dbToLinear(mix.compressor.thresholdDb)))}:ratio=${formatSeconds(mix.compressor.ratio)}:attack=${formatSeconds(mix.compressor.attackMs)}:release=${formatSeconds(mix.compressor.releaseMs)}:makeup=1:knee=2.828:detection=peak`,
+    );
+  }
+  if (mix.reverb.enabled && mix.reverb.mix > 0) {
+    // aecho is an honest, lightweight room approximation (not a sampled
+    // convolution hall). Pre-padding lets the tail ring past the clip end;
+    // the caller trims the padded segment back to clip + tail.
+    const room = mix.reverb.roomSize;
+    const delays = [35, 73, 121, 197].map((base) => Math.round(base * (0.45 + room * 1.35))).join('|');
+    const wet = mix.reverb.mix;
+    const decays = [0.42, 0.31, 0.22, 0.14]
+      .map((base) => formatSeconds(Math.min(0.85, base * (0.35 + wet * 1.5))))
+      .join('|');
+    ops.push(`apad=whole_dur=${formatSeconds(segDur + 2)}`);
+    ops.push(
+      `aecho=in_gain=${formatSeconds(1 - wet * 0.45)}:out_gain=${formatSeconds(0.35 + wet * 0.75)}:delays=${delays}:decays=${decays}`,
+    );
+    ops.push(`atrim=0:${formatSeconds(segDur + 2)}`, 'asetpts=PTS-STARTPTS');
+  }
+  const gains = panGains(mix.pan);
+  if (Math.abs(mix.pan) > 0.001) {
+    ops.push(`pan=stereo|c0=${formatSeconds(gains.left)}*c0|c1=${formatSeconds(gains.right)}*c1`);
+  }
+  if (Math.abs(mix.volumeDb) > 0.001) {
+    ops.push(`volume=${formatSigned(mix.volumeDb)}dB`);
+  }
+  return ops;
+}
+
+function buildMasterAudioFilters(masterInput: MasterAudioSettings | undefined): string[] {
+  const master = normalizeMasterAudio(masterInput);
+  const ops: string[] = [];
+  if (Math.abs(master.volumeDb) > 0.001) ops.push(`volume=${formatSigned(master.volumeDb)}dB`);
+  if (master.normalize.enabled) {
+    ops.push(
+      `loudnorm=I=${formatSigned(master.normalize.targetLufs)}:TP=${formatSigned(master.limiter.ceilingDb)}:LRA=11`,
+      'aresample=48000',
+      'aformat=sample_fmts=fltp:channel_layouts=stereo',
+    );
+  }
+  if (master.limiter.enabled) {
+    ops.push(
+      `alimiter=limit=${formatSeconds(Math.max(0.0625, dbToLinear(master.limiter.ceilingDb)))}:attack=5:release=50:level=false`,
+    );
+  }
+  return ops;
+}
+
 function findMatchingVideoEntry(
   entries: VideoInputEntry[],
   mediaId: MediaId,
@@ -505,7 +567,7 @@ export function buildFFmpegCommand(
   }
 
   // Audio segments: reuse video input for embedded audio or register standalone audio input.
-  const audioLabels: string[] = [];
+  const audioParts: Array<{ label: string; role: 'voice' | 'music' | 'none' }> = [];
 
   for (const aseg of plan.audioSegments) {
     let inputName: string;
@@ -552,20 +614,49 @@ export function buildFFmpegCommand(
     const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
     const audioOps = buildAudioTransformFilters(aseg, segDur).join(',');
     const effectOps = buildAudioEffectFilters(aseg.audioEffects ?? []).join(',');
-    const label = `a${audioLabels.length}`;
+    const trackOps = buildTrackAudioFilters(aseg, segDur).join(',');
+    const label = `a${audioParts.length}`;
     filters.push(
-      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps}${effectOps ? ',' + effectOps : ''},adelay=${delayMs}|${delayMs}[${label}]`,
+      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps}${effectOps ? ',' + effectOps : ''},${trackOps},adelay=${delayMs}|${delayMs},apad=whole_dur=${durationStr},atrim=0:${durationStr},asetpts=PTS-STARTPTS[${label}]`,
     );
-    audioLabels.push(`[${label}]`);
+    audioParts.push({ label, role: normalizeTrackAudioMix(aseg.trackMix).role });
   }
 
-  if (audioLabels.length > 0) {
+  const master = normalizeMasterAudio(plan.audioMaster);
+  const masterOps = buildMasterAudioFilters(master).join(',');
+  if (audioParts.length > 0) {
+    const voiceParts = audioParts.filter((part) => part.role === 'voice');
+    const musicParts = audioParts.filter((part) => part.role === 'music');
+    const otherParts = audioParts.filter((part) => part.role === 'none');
+    const finalLabels: string[] = [];
+
+    if (master.ducking.enabled && voiceParts.length > 0 && musicParts.length > 0) {
+      filters.push(
+        `${voiceParts.map((part) => `[${part.label}]`).join('')}amix=inputs=${voiceParts.length}:duration=longest:normalize=0,apad=whole_dur=${durationStr},atrim=0:${durationStr}[voicebus]`,
+      );
+      const splitLabels = ['[voiceout]', ...musicParts.map((_, i) => `[voiceside${i}]`)];
+      filters.push(`[voicebus]asplit=${splitLabels.length}${splitLabels.join('')}`);
+      finalLabels.push('[voiceout]');
+      const ratio = Math.min(20, Math.max(1, 1 + master.ducking.amountDb * 0.75));
+      const threshold = Math.max(0.000976563, dbToLinear(master.ducking.thresholdDb));
+      musicParts.forEach((part, i) => {
+        const duckedLabel = `ducked${i}`;
+        filters.push(
+          `[${part.label}][voiceside${i}]sidechaincompress=threshold=${formatSeconds(threshold)}:ratio=${formatSeconds(ratio)}:attack=${formatSeconds(master.ducking.attackMs)}:release=${formatSeconds(master.ducking.releaseMs)}:makeup=1:knee=1:detection=peak[${duckedLabel}]`,
+        );
+        finalLabels.push(`[${duckedLabel}]`);
+      });
+    } else {
+      finalLabels.push(...voiceParts.map((part) => `[${part.label}]`));
+      finalLabels.push(...musicParts.map((part) => `[${part.label}]`));
+    }
+    finalLabels.push(...otherParts.map((part) => `[${part.label}]`));
     filters.push(
-      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,apad,atrim=0:${durationStr}[aout]`,
+      `${finalLabels.join('')}amix=inputs=${finalLabels.length}:duration=longest:normalize=0${masterOps ? ',' + masterOps : ''},apad,atrim=0:${durationStr}[aout]`,
     );
   } else {
     const silentStreamIdx = nextStreamIdx;
-    args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
+    args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
     filters.push(`[${silentStreamIdx}:a]atrim=0:${durationStr},asetpts=PTS-STARTPTS[aout]`);
   }
 

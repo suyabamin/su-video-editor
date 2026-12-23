@@ -79,7 +79,7 @@ describe('buildFFmpegCommand', () => {
 
     const joined = cmd.args.join(' ');
     expect(joined).toContain('1920x1080');
-    expect(joined).toContain('anullsrc=channel_layout=stereo:sample_rate=44100');
+    expect(joined).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
   });
 
   it('excludes segments without audio and includes audio-capable embedded segments with adelay', () => {
@@ -129,7 +129,7 @@ describe('buildFFmpegCommand', () => {
     const cmdPartial = buildFFmpegCommand(plan, new Set(['in.0']));
     const joinedPartial = cmdPartial.args.join(' ');
     expect(joinedPartial).toContain(
-      '[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,volume=1,adelay=2000|2000[a0]',
+      '[1:a]atrim=start=1:duration=4,asetpts=PTS-STARTPTS,volume=1,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=2000|2000,apad=whole_dur=8,atrim=0:8,asetpts=PTS-STARTPTS[a0]',
     );
     expect(joinedPartial).not.toContain('[2:a]');
     expect(joinedPartial).toContain('amix=inputs=1:duration=longest:normalize=0');
@@ -138,7 +138,7 @@ describe('buildFFmpegCommand', () => {
     // Neither has audio -> silent fallback.
     const cmdSilent = buildFFmpegCommand(plan, new Set());
     const joinedSilent = cmdSilent.args.join(' ');
-    expect(joinedSilent).toContain('anullsrc=channel_layout=stereo:sample_rate=44100');
+    expect(joinedSilent).toContain('anullsrc=channel_layout=stereo:sample_rate=48000');
     expect(joinedSilent).not.toContain('amix=');
     expect(cmdSilent.args[cmdSilent.args.length - 1]).toBe('out.mp4');
   });
@@ -178,10 +178,10 @@ describe('buildFFmpegCommand', () => {
     const cmd = buildFFmpegCommand(plan);
     const joined = cmd.args.join(' ');
     expect(joined).toContain(
-      '[1:a]atrim=start=0:duration=6,asetpts=PTS-STARTPTS,volume=1.5,afade=t=in:st=0:d=1,afade=t=out:st=4:d=2,adelay=0|0[a0]',
+      '[1:a]atrim=start=0:duration=6,asetpts=PTS-STARTPTS,volume=1.5,afade=t=in:st=0:d=1,afade=t=out:st=4:d=2,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=0|0,apad=whole_dur=8,atrim=0:8,asetpts=PTS-STARTPTS[a0]',
     );
     expect(joined).toContain(
-      '[2:a]atrim=start=0:duration=4,asetpts=PTS-STARTPTS,volume=0.75,adelay=2000|2000[a1]',
+      '[2:a]atrim=start=0:duration=4,asetpts=PTS-STARTPTS,volume=0.75,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=2000|2000,apad=whole_dur=8,atrim=0:8,asetpts=PTS-STARTPTS[a1]',
     );
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
@@ -342,7 +342,7 @@ describe('buildFFmpegCommand', () => {
     const filterArg = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
     expect(filterArg).toContain('trim=start=1:duration=10,setpts=(PTS-STARTPTS)/2+0/TB');
     expect(filterArg).toContain(
-      'atrim=start=0:duration=4,asetpts=PTS-STARTPTS,atempo=0.5,volume=1,afade=t=in:st=0:d=1,afade=t=out:st=7:d=1,adelay=0|0',
+      'atrim=start=0:duration=4,asetpts=PTS-STARTPTS,atempo=0.5,volume=1,afade=t=in:st=0:d=1,afade=t=out:st=7:d=1,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=0|0,apad=whole_dur=8,atrim=0:8,asetpts=PTS-STARTPTS[a0]',
     );
     expect(cmd.args[cmd.args.length - 1]).toBe('out.mp4');
   });
