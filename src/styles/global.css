@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   color-scheme: dark;
   --cf-bg: #0c0c0d;
   --cf-surface: #1b1b1e;
@@ -77,8 +77,8 @@ body,
 .cf-shell {
   height: 100%;
   display: grid;
-  grid-template-rows: 58px auto minmax(0, 1fr) 248px;
-  grid-template-columns: var(--cf-left-col, 290px) minmax(0, 1fr) var(--cf-right-col, 310px);
+  grid-template-rows: 58px auto minmax(0, 1fr) min(var(--cf-timeline-row, 248px), 48vh);
+  grid-template-columns: min(var(--cf-left-col, 290px), 34vw) minmax(0, 1fr) min(var(--cf-right-col, 310px), 36vw);
   grid-template-areas:
     'topbar topbar topbar'
     'notice notice notice'
@@ -91,7 +91,7 @@ body,
 }
 
 .cf-shell-no-left {
-  grid-template-columns: minmax(0, 1fr) var(--cf-right-col, 310px);
+  grid-template-columns: minmax(0, 1fr) min(var(--cf-right-col, 310px), 42vw);
   grid-template-areas:
     'topbar topbar'
     'notice notice'
@@ -100,7 +100,7 @@ body,
 }
 
 .cf-shell-no-right {
-  grid-template-columns: var(--cf-left-col, 290px) minmax(0, 1fr);
+  grid-template-columns: min(var(--cf-left-col, 290px), 40vw) minmax(0, 1fr);
   grid-template-areas:
     'topbar topbar'
     'notice notice'
@@ -1476,9 +1476,6 @@ body,
 }
 
 @media (max-width: 1080px) {
-  .cf-shell {
-    grid-template-columns: 230px minmax(0, 1fr) 250px;
-  }
   .cf-monitors-split {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1486,10 +1483,11 @@ body,
 
 @media (max-width: 780px) {
   .cf-shell {
-    grid-template-rows: auto auto auto auto auto;
+    grid-template-rows: auto auto auto auto auto auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       'topbar'
+      'notice'
       'preview'
       'left'
       'right'
@@ -1506,4 +1504,118 @@ body,
   font-size: 12px;
   text-align: center;
   opacity: 0.85;
+}
+
+/* ---------- Phase 1: workspace, resize, focus, touch targets ---------- */
+:root {
+  --cf-focus: #7cc0ff;
+}
+.cf-panel {
+  position: relative;
+}
+.cf-panel:focus-within {
+  border-color: var(--cf-border-strong);
+}
+:focus-visible {
+  outline: 2px solid var(--cf-focus);
+  outline-offset: 1px;
+}
+.cf-btn,
+.cf-tab,
+.cf-mode-tab,
+.cf-workspace-btn {
+  min-height: 32px;
+}
+.cf-icon-btn {
+  min-width: 32px;
+  height: 32px;
+}
+.cf-session-notice {
+  background: var(--cf-panel-header);
+  color: var(--cf-muted);
+  border-bottom: 1px solid var(--cf-border);
+}
+.cf-workspace-bar {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--cf-surface-alt);
+  border: 1px solid var(--cf-border);
+  border-radius: 4px;
+}
+.cf-workspace-btn {
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  color: var(--cf-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.cf-workspace-btn:hover {
+  color: var(--cf-text-bright);
+  background: var(--cf-surface-hover);
+}
+.cf-workspace-btn-active {
+  background: var(--cf-accent-soft);
+  color: #7cc0ff;
+}
+.cf-resize-handle {
+  position: absolute;
+  z-index: 30;
+  touch-action: none;
+  background: transparent;
+}
+.cf-resize-handle:hover,
+.cf-resize-handle:focus-visible {
+  background: var(--cf-accent-soft);
+}
+.cf-resize-left {
+  top: 0;
+  right: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+}
+.cf-resize-right {
+  top: 0;
+  left: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+}
+.cf-resize-timeline {
+  top: -3px;
+  left: 0;
+  width: 100%;
+  height: 7px;
+  cursor: ns-resize;
+}
+@media (max-width: 780px) {
+  .cf-resize-handle {
+    display: none;
+  }
+  .cf-workspace-bar {
+    display: none;
+  }
+  .cf-btn,
+  .cf-tab,
+  .cf-icon-btn {
+    min-height: 44px;
+  }
+}
+@media (max-width: 780px) {
+  .cf-project-title {
+    display: none;
+  }
+  .cf-menubar,
+  .cf-modebar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cf-menubar > *,
+  .cf-modebar > * {
+    flex: none;
+  }
 }

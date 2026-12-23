@@ -1,5 +1,6 @@
-﻿import { PropertiesPanel } from '../../features/properties/PropertiesPanel.tsx';
+import { PropertiesPanel } from '../../features/properties/PropertiesPanel.tsx';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { ResizeHandle } from './ResizeHandle.tsx';
 
 export function RightPanel() {
   const rightTab = useEditorStore((s) => s.rightTab);
@@ -7,6 +8,7 @@ export function RightPanel() {
 
   return (
     <aside className="cf-panel cf-right">
+      <ResizeHandle kind="right" />
       <div className="cf-panel-tabs">
         <div className="cf-tab-group" role="tablist" aria-label="Inspector tabs">
           <button

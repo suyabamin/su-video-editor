@@ -1,7 +1,8 @@
-﻿import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ExportDialog } from '../../features/export/ExportDialog.tsx';
 import { canRedo as checkCanRedo, canUndo as checkCanUndo } from '../../lib/snapshot.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { WorkspaceBar } from './WorkspaceBar.tsx';
 
 type MenuKey = 'file' | 'edit' | 'clip' | 'sequence' | 'view' | 'window' | 'help';
 
@@ -497,6 +498,7 @@ export function TopBar() {
             </button>
           </div>
 
+          <WorkspaceBar />
           <div className="cf-project-title">ClipForge — Session Only (Local)</div>
 
           <div className="cf-actions">

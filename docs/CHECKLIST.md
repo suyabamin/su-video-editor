@@ -128,3 +128,10 @@ Run these checks after each phase. Mark each item only after testing in the brow
   `crossOriginIsolated === true`, no horizontal overflow at 390/768/1920 widths
 - [ ] Manual: real media, Bangla text export, VLC playback, lip-sync,
   real-device touch, live Vercel deployment verification
+
+## Phase 1 — Dark Workspace (2026-12-24)
+- [x] Dark professional theme (original palette, CSS variables, contrast ≥4.5:1 for body/muted text)
+- [x] Panel resize handles: left/right/timeline, pointer drag + keyboard arrows, in-memory only
+- [x] Workspace presets: Editing / Color / Audio (session-only, reload resets)
+- [x] Focus-visible indicators, desktop buttons ≥32px, mobile ≥44px
+- [x] Verified: 192/192 tests, typecheck/lint/build, headless Chromium resize/preset/export smoke, overflow 0 at 390/768/1920

@@ -1,9 +1,10 @@
-﻿import { useState, type DragEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { EffectsBrowser } from '../../features/effects/EffectsBrowser.tsx';
 import { ImportButton } from '../../features/media/ImportButton.tsx';
 import { ImportMessages } from '../../features/media/ImportMessages.tsx';
 import { MediaList } from '../../features/media/MediaList.tsx';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { ResizeHandle } from './ResizeHandle.tsx';
 
 export function LeftPanel() {
   const [isDragging, setIsDragging] = useState(false);
@@ -35,6 +36,7 @@ export function LeftPanel() {
 
   return (
     <aside className="cf-panel cf-left">
+      <ResizeHandle kind="left" />
       <div className="cf-panel-tabs">
         <div className="cf-tab-group" role="tablist" aria-label="Project and Effects">
           <button
