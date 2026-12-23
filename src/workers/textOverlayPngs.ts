@@ -63,13 +63,17 @@ export async function writeTextOverlayPngs(
     throw new Error('Worker font set is not available for export.');
   }
 
-  const loadedFontIds = new Set<string>();
+  // Font files under public/fonts/ are gitignored and may be absent on a
+  // fresh clone/deploy. A missing bundled font must not fail the whole
+  // export: fall back to the system sans-serif (same fallback the preview
+  // canvas effectively uses) so text still renders, including Bangla.
+  const familyByFontId = new Map<string, string>();
   for (const seg of textSegments) {
     if (deps.isCancelled?.()) {
       return [];
     }
     const entry = fontById(seg.fontId);
-    if (loadedFontIds.has(entry.id)) {
+    if (familyByFontId.has(entry.id)) {
       continue;
     }
     try {
@@ -81,9 +85,9 @@ export async function writeTextOverlayPngs(
       const face = createFontFace(entry.family, buffer);
       const loadedFace = await face.load();
       fontSet.add(loadedFace);
-      loadedFontIds.add(entry.id);
+      familyByFontId.set(entry.id, entry.family);
     } catch {
-      throw new Error(`Font failed to load for export: ${entry.label}.`);
+      familyByFontId.set(entry.id, 'sans-serif');
     }
   }
 
@@ -102,7 +106,7 @@ export async function writeTextOverlayPngs(
 
     drawTextLayer(ctx, {
       text: seg.text,
-      family: seg.fontFamily,
+      family: familyByFontId.get(fontById(seg.fontId).id) ?? seg.fontFamily,
       fontPx: seg.fontPx,
       color: seg.color,
       x: seg.x,

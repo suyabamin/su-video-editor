@@ -92,10 +92,10 @@ describe('writeTextOverlayPngs', () => {
     expect(written).toEqual(['txt0.png', 'txt1.png']);
   });
 
-  it('throws clear export error when a font fails to load', async () => {
+  it('falls back to system sans-serif when the bundled font file is missing', async () => {
     const segments: TextSegment[] = [
       {
-        text: 'Test',
+        text: 'বাংলা',
         fontId: 'imperial-script-regular',
         fontFamily: 'CF-imperial-script-regular',
         timelineStart: 0,
@@ -112,15 +112,34 @@ describe('writeTextOverlayPngs', () => {
     const fetchFn = vi
       .fn()
       .mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch;
+    const fillTextCalls: Array<{ text: string; font: string }> = [];
+    const createCanvas = vi.fn(() => {
+      const fakeCtx = {
+        font: '',
+        fillStyle: '',
+        textAlign: 'start' as CanvasTextAlign,
+        textBaseline: 'alphabetic' as CanvasTextBaseline,
+        fillText: (text: string) => {
+          fillTextCalls.push({ text, font: fakeCtx.font });
+        },
+      };
+      return {
+        getContext: () => fakeCtx,
+        convertToBlob: async () => new Blob([new Uint8Array([1])], { type: 'image/png' }),
+      };
+    });
+    const writeFile = vi.fn().mockResolvedValue(true);
 
-    await expect(
-      writeTextOverlayPngs(
-        segments,
-        [{ name: 'txt0.png', index: 0 }],
-        { width: 1280, height: 720 },
-        vi.fn(),
-        { fetchFn, fontSet: { add: vi.fn() } },
-      ),
-    ).rejects.toThrow('Font failed to load for export: Imperial Script.');
+    const written = await writeTextOverlayPngs(
+      segments,
+      [{ name: 'txt0.png', index: 0 }],
+      { width: 1280, height: 720 },
+      writeFile,
+      { fetchFn, fontSet: { add: vi.fn() }, createCanvas },
+    );
+
+    expect(written).toEqual(['txt0.png']);
+    expect(fillTextCalls).toEqual([{ text: 'বাংলা', font: '43.2px sans-serif' }]);
+    expect(writeFile).toHaveBeenCalledTimes(1);
   });
 });
