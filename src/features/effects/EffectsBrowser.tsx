@@ -1,14 +1,26 @@
 import { useMemo, useState } from 'react';
-import type { TransitionKind } from '../../engine/types.ts';
+import type {
+  AudioEffectConfig,
+  TransitionKind,
+  VideoEffectConfig,
+} from '../../engine/types.ts';
 import { useEditorStore, type ClipEffectsPatch } from '../../store/editorStore.ts';
 
 interface EffectPresetItem {
   id: string;
   label: string;
-  category: 'Color Correction' | 'Blur & Glow' | 'Video Transitions';
+  category:
+    | 'Color Correction'
+    | 'Blur & Glow'
+    | 'Video Transitions'
+    | 'Audio Enhancement (export)'
+    | 'Video Enhancement (export)';
   description: string;
   applyEffect?: ClipEffectsPatch;
   applyTransition?: { kind: TransitionKind; seconds: number };
+  applyEnhancement?:
+    | { kind: 'audio'; config: AudioEffectConfig }
+    | { kind: 'video'; config: VideoEffectConfig };
 }
 
 const EFFECT_CATALOG: readonly EffectPresetItem[] = [
@@ -93,15 +105,65 @@ const EFFECT_CATALOG: readonly EffectPresetItem[] = [
     id: 'trans-slide',
     label: 'Slide In (0.6s)',
     category: 'Video Transitions',
-    description: 'Preview-only slide transition',
+    description: 'Slide transition (preview & export)',
     applyTransition: { kind: 'slide', seconds: 0.6 },
   },
   {
     id: 'trans-zoom',
     label: 'Zoom In (0.6s)',
     category: 'Video Transitions',
-    description: 'Preview-only zoom transition',
+    description: 'Zoom transition (preview & export)',
     applyTransition: { kind: 'zoom', seconds: 0.6 },
+  },
+  {
+    id: 'audio-stabilizer',
+    label: 'Audio Stabilizer',
+    category: 'Audio Enhancement (export)',
+    description: 'Loudness normalization at export (loudnorm + dynaudnorm)',
+    applyEnhancement: {
+      kind: 'audio',
+      config: { type: 'stabilizer', enabled: true, targetLoudness: -16 },
+    },
+  },
+  {
+    id: 'noise-remover',
+    label: 'Rumble Reducer',
+    category: 'Audio Enhancement (export)',
+    description: 'Highpass filter at export; not broadband noise removal',
+    applyEnhancement: {
+      kind: 'audio',
+      config: { type: 'noise-remover', enabled: true, noiseThreshold: 80 },
+    },
+  },
+  {
+    id: 'compressor',
+    label: 'Compressor',
+    category: 'Audio Enhancement (export)',
+    description: 'Peak control at export',
+    applyEnhancement: {
+      kind: 'audio',
+      config: { type: 'compressor', enabled: true, maxPeak: 0.5 },
+    },
+  },
+  {
+    id: 'equalizer',
+    label: 'Equalizer Boost',
+    category: 'Audio Enhancement (export)',
+    description: 'Bass/treble lift at export',
+    applyEnhancement: {
+      kind: 'audio',
+      config: { type: 'equalizer', enabled: true, strength: 0.5 },
+    },
+  },
+  {
+    id: 'video-stabilizer',
+    label: 'Crop Stabilizer (fallback)',
+    category: 'Video Enhancement (export)',
+    description: 'Center crop/zoom at export; not true vidstab stabilization',
+    applyEnhancement: {
+      kind: 'video',
+      config: { type: 'stabilizer', enabled: true, strength: 0.5, cropZoom: 0.1 },
+    },
   },
 ];
 
@@ -109,6 +171,8 @@ const CATEGORIES: readonly EffectPresetItem['category'][] = [
   'Color Correction',
   'Blur & Glow',
   'Video Transitions',
+  'Audio Enhancement (export)',
+  'Video Enhancement (export)',
 ];
 
 export function EffectsBrowser() {
@@ -117,6 +181,8 @@ export function EffectsBrowser() {
     'Color Correction': true,
     'Blur & Glow': true,
     'Video Transitions': true,
+    'Audio Enhancement (export)': true,
+    'Video Enhancement (export)': true,
   });
 
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
@@ -125,6 +191,7 @@ export function EffectsBrowser() {
   const setClipEffects = useEditorStore((s) => s.setClipEffects);
   const setClipTransition = useEditorStore((s) => s.setClipTransition);
   const resetClipEffects = useEditorStore((s) => s.resetClipEffects);
+  const toggleClipEnhancement = useEditorStore((s) => s.toggleClipEnhancement);
   const setRightTab = useEditorStore((s) => s.setRightTab);
 
   const selectedClip = selectedClipId ? clips[selectedClipId] : undefined;
@@ -161,6 +228,9 @@ export function EffectsBrowser() {
     }
     if (item.applyTransition) {
       setClipTransition(selectedClip.id, item.applyTransition.kind, item.applyTransition.seconds);
+    }
+    if (item.applyEnhancement) {
+      toggleClipEnhancement(selectedClip.id, item.applyEnhancement);
     }
     setRightTab('effects');
   };

@@ -19,6 +19,7 @@ import {
   trimRight,
 } from '../engine/clipOps.ts';
 import type {
+  AudioEffectConfig,
   Clip,
   ClipId,
   LeftPanelTab,
@@ -31,6 +32,7 @@ import type {
   Track,
   TrackId,
   TransitionKind,
+  VideoEffectConfig,
 } from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
@@ -286,6 +288,12 @@ export interface EditorState {
   setClipEffects: (id: ClipId, patch: ClipEffectsPatch) => void;
   setClipTransition: (id: ClipId, kind: TransitionKind, seconds: number) => void;
   resetClipEffects: (id: ClipId) => void;
+  toggleClipEnhancement: (
+    id: ClipId,
+    enhancement:
+      | { kind: 'audio'; config: AudioEffectConfig }
+      | { kind: 'video'; config: VideoEffectConfig },
+  ) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -1586,6 +1594,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       transitionIn: 'none',
       transitionInSec: 0,
     };
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  toggleClipEnhancement: (id, enhancement) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    let updated: Clip;
+    if (enhancement.kind === 'audio') {
+      const existing = clip.audioEffects ?? [];
+      const found = existing.find((c) => c.type === enhancement.config.type);
+      const audioEffects = found
+        ? existing.map((c) =>
+            c.type === enhancement.config.type ? { ...c, enabled: !c.enabled } : c,
+          )
+        : [...existing, enhancement.config];
+      updated = { ...clip, audioEffects };
+    } else {
+      const existing = clip.videoEffects ?? [];
+      const found = existing.find((c) => c.type === enhancement.config.type);
+      const videoEffects = found
+        ? existing.map((c) =>
+            c.type === enhancement.config.type ? { ...c, enabled: !c.enabled } : c,
+          )
+        : [...existing, enhancement.config];
+      updated = { ...clip, videoEffects };
+    }
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     set({
       clips: { ...state.clips, [id]: updated },
