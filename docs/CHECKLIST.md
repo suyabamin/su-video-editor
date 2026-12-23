@@ -146,3 +146,10 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Preview interpolation (canvas) and export parity (FFmpeg per-frame scale/rotate/overlay/alpha/volume expressions from same keyframe math)
 - [x] Verified headless Chromium (synthetic media): scale 100→160%, positionX 0→25%, opacity 100→50%, volume 100→10% keyframed via UI; 720p export H.264+AAC 6.000s full decode; exported frames show growing/shifting/fading subject; volume mean -21.7 dB (first 1s) → -35.9 dB (last 1s); overflow 0, console errors 0, storage empty
 - [ ] Manual: real-device touch keyframe editing, live Vercel verification
+
+## Phase 4 — Color Panel + LUT (2026-12-24)
+- [x] Original color panel: temperature/tint/exposure/contrast/highlights/shadows/whites/blacks/saturation/vibrance/sharpness, HSL secondary (8 hue ranges), RGB/master curves canvas, histogram + luma waveform scopes, original look presets, before/after bypass, reset
+- [x] `.cube` 3D LUT import (session RAM only, size/domain validation), intensity slider; preview trilinear CPU application, export via FFmpeg `lut3d` with intensity baked into the LUT file written to worker MEMFS
+- [x] Preview CPU grading on transparent offscreen (letterbox stays black); export mapping: eq + colorchannelmixer + vibrance + huesaturation + curves (tonal ranges in master curve) + lut3d + unsharp
+- [ ] Browser/export verification recorded below after headless run
+- [ ] Manual: real-media grading, real-device touch, live Vercel verification

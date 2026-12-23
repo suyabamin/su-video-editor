@@ -93,7 +93,7 @@ export interface Track {
 
 export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
 export type LeftPanelTab = 'project' | 'effects';
-export type RightPanelTab = 'properties' | 'effects';
+export type RightPanelTab = 'properties' | 'effects' | 'color';
 export type MonitorMode = 'dual' | 'source' | 'program';
 
 export type AudioEffectType = 'stabilizer' | 'noise-remover' | 'compressor' | 'equalizer';
