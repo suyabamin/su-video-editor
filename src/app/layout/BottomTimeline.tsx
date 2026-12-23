@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { clipTimelineDuration } from '../../engine/clipOps.ts';
 import { secondsToPixels } from '../../engine/timeline.ts';
 import { AudioMeter } from '../../features/timeline/AudioMeter.tsx';
@@ -10,6 +10,7 @@ import { TrackList } from '../../features/timeline/TrackList.tsx';
 import { ZoomControl } from '../../features/timeline/ZoomControl.tsx';
 import { formatTimecode } from '../../lib/format.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
+import { ResizeHandle } from './ResizeHandle.tsx';
 
 const TRACK_LABEL_WIDTH_PX = 148;
 
@@ -59,6 +60,7 @@ export function BottomTimeline() {
 
   return (
     <section className="cf-panel cf-timeline">
+      <ResizeHandle kind="timeline" />
       <ToolStrip />
 
       <div className="cf-timeline-main">

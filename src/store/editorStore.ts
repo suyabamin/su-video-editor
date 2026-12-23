@@ -1,4 +1,4 @@
-﻿import { create } from 'zustand';
+import { create } from 'zustand';
 import { withEffectDefaults, withTextDefaults } from '../engine/clipDefaults.ts';
 import { clampEffects } from '../engine/effects.ts';
 import { DEFAULT_FONT_ID, FONTS } from '../engine/fonts.ts';
@@ -35,6 +35,14 @@ import type {
   VideoEffectConfig,
 } from '../engine/types.ts';
 import { createBlobUrl, revokeAllBlobUrls, revokeBlobUrl } from '../lib/blobUrls.ts';
+import {
+  DEFAULT_PANEL_SIZES,
+  withPanelSize,
+  WORKSPACE_PRESETS,
+  type PanelKind,
+  type PanelSizes,
+  type WorkspacePreset,
+} from '../lib/panelResize.ts';
 import { validateMediaFile } from '../lib/fileValidation.ts';
 import {
   createHistory,
@@ -241,6 +249,8 @@ export interface EditorState {
   sequenceMarkOut: number | null;
   showLeftPanel: boolean;
   showRightPanel: boolean;
+  workspace: WorkspacePreset;
+  panelSizes: PanelSizes;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
@@ -256,6 +266,8 @@ export interface EditorState {
   setLeftTab: (tab: LeftPanelTab) => void;
   setRightTab: (tab: RightPanelTab) => void;
   setMonitorMode: (mode: MonitorMode) => void;
+  setWorkspace: (workspace: WorkspacePreset) => void;
+  setPanelSize: (kind: PanelKind, size: number) => void;
   setShowLeftPanel: (show: boolean) => void;
   setShowRightPanel: (show: boolean) => void;
   resetWorkspaceLayout: () => void;
@@ -330,6 +342,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   sequenceMarkOut: null,
   showLeftPanel: true,
   showRightPanel: true,
+  workspace: 'editing',
+  panelSizes: { ...DEFAULT_PANEL_SIZES },
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -572,13 +586,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ showRightPanel: show });
   },
 
-  resetWorkspaceLayout: () => {
+  setWorkspace: (workspace: WorkspacePreset) => {
+    const preset = WORKSPACE_PRESETS[workspace];
     set({
-      leftTab: 'project',
-      rightTab: 'effects',
-      monitorMode: 'dual',
-      showLeftPanel: true,
-      showRightPanel: true,
+      workspace,
+      panelSizes: {
+        leftWidth: preset.leftWidth,
+        rightWidth: preset.rightWidth,
+        timelineHeight: preset.timelineHeight,
+      },
+      showLeftPanel: preset.showLeftPanel,
+      showRightPanel: preset.showRightPanel,
+      monitorMode: preset.monitorMode,
+      leftTab: preset.leftTab,
+      rightTab: preset.rightTab,
+    });
+  },
+
+  setPanelSize: (kind: PanelKind, size: number) => {
+    set((state) => ({ panelSizes: withPanelSize(state.panelSizes, kind, size) }));
+  },
+
+  resetWorkspaceLayout: () => {
+    const preset = WORKSPACE_PRESETS.editing;
+    set({
+      workspace: 'editing',
+      panelSizes: { ...DEFAULT_PANEL_SIZES },
+      leftTab: preset.leftTab,
+      rightTab: preset.rightTab,
+      monitorMode: preset.monitorMode,
+      showLeftPanel: preset.showLeftPanel,
+      showRightPanel: preset.showRightPanel,
       activeTool: 'select',
       snapEnabled: true,
     });

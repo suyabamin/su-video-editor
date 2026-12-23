@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { BottomTimeline } from './app/layout/BottomTimeline.tsx';
 import { LeftPanel } from './app/layout/LeftPanel.tsx';
 import { RightPanel } from './app/layout/RightPanel.tsx';
@@ -16,6 +16,7 @@ export default function App() {
   const setMonitorMode = useEditorStore((s) => s.setMonitorMode);
   const showLeftPanel = useEditorStore((s) => s.showLeftPanel);
   const showRightPanel = useEditorStore((s) => s.showRightPanel);
+  const panelSizes = useEditorStore((s) => s.panelSizes);
   const programRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -56,7 +57,16 @@ export default function App() {
     .join(' ');
 
   return (
-    <div className={shellClass}>
+    <div
+      className={shellClass}
+      style={
+        {
+          '--cf-left-col': `${panelSizes.leftWidth}px`,
+          '--cf-right-col': `${panelSizes.rightWidth}px`,
+          '--cf-timeline-row': `${panelSizes.timelineHeight}px`,
+        } as CSSProperties
+      }
+    >
       <TopBar />
       <p className="cf-session-notice" role="note">
         Temporary session only — media and edits stay in this tab and are discarded on refresh or
