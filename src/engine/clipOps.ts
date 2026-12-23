@@ -234,3 +234,97 @@ export function fadeGain(
   const outGain = fadeOut > 0 ? Math.min(1, (clipDurationSec - clampedT) / fadeOut) : 1;
   return Math.max(0, Math.min(inGain, outGain));
 }
+
+export type TrimToolResult = Record<ClipId, Clip>;
+
+function trackClipsSorted(clips: Record<ClipId, Clip>, trackClipIds: ClipId[]): Clip[] {
+  return trackClipIds.map((id) => clips[id]).filter((c): c is Clip => Boolean(c))
+    .sort((a, b) => a.startOnTimeline - b.startOnTimeline);
+}
+
+/** Ripple trim: trim edge and shift all later clips on the track by the delta. */
+export function rippleTrim(
+  clips: Record<ClipId, Clip>, trackClipIds: ClipId[], id: ClipId,
+  edge: 'left' | 'right', newValue: number, sourceDuration: number,
+): TrimToolResult | null {
+  const clip = clips[id]; if (!clip) return null;
+  const trimmed = edge === 'left' ? trimLeft(clip, newValue, sourceDuration) : trimRight(clip, newValue, sourceDuration);
+  const delta = edge === 'left' ? trimmed.startOnTimeline - clip.startOnTimeline : clipEnd(trimmed) - clipEnd(clip);
+  if (delta === 0) return null;
+  const next: TrimToolResult = { ...clips, [id]: edge === 'left' ? { ...trimmed, startOnTimeline: clip.startOnTimeline } : trimmed };
+  // For left ripple, clip start stays and later clips shift by -delta duration change.
+  const shift = edge === 'left' ? -delta : delta;
+  for (const other of trackClipsSorted(clips, trackClipIds)) {
+    if (other.id === id) continue;
+    if (other.startOnTimeline >= clipEnd(clip) - EPSILON) {
+      next[other.id] = { ...other, startOnTimeline: Math.max(0, other.startOnTimeline + shift) };
+    }
+  }
+  return next;
+}
+
+/** Roll edit: move the shared edit point between adjacent clips. */
+export function rollEdit(
+  clips: Record<ClipId, Clip>, trackClipIds: ClipId[], id: ClipId,
+  edge: 'left' | 'right', newValue: number, sourceDurations: Record<ClipId, number>,
+): TrimToolResult | null {
+  const sorted = trackClipsSorted(clips, trackClipIds);
+  const idx = sorted.findIndex((c) => c.id === id);
+  if (idx < 0) return null;
+  const left = edge === 'right' ? sorted[idx] : sorted[idx - 1];
+  const right = edge === 'right' ? sorted[idx + 1] : sorted[idx];
+  if (!left || !right) return null;
+  const boundary = clipEnd(left);
+  if (Math.abs(right.startOnTimeline - boundary) > 0.001) return null;
+  const newLeft = trimRight(left, newValue, sourceDurations[left.id] ?? Number.MAX_SAFE_INTEGER);
+  const actual = clipEnd(newLeft);
+  const newRight = trimLeft(right, actual, sourceDurations[right.id] ?? Number.MAX_SAFE_INTEGER);
+  if (Math.abs(clipEnd(newLeft) - boundary) < EPSILON) return null;
+  if (Math.abs(newRight.startOnTimeline - actual) > 0.001) return null;
+  return { ...clips, [left.id]: newLeft, [right.id]: newRight };
+}
+
+/** Slip: shift source window, timeline position/duration unchanged. */
+export function slipClip(clip: Clip, deltaSec: number, sourceDuration: number): Clip | null {
+  const speed = getSafeSpeed(clip);
+  const delta = deltaSec * speed;
+  const dur = clipDuration(clip);
+  const maxIn = Math.max(0, sourceDuration - dur);
+  const inPoint = Math.min(maxIn, Math.max(0, clip.inPoint + delta));
+  if (Math.abs(inPoint - clip.inPoint) < EPSILON) return null;
+  return { ...clip, inPoint, outPoint: inPoint + dur };
+}
+
+/** Slide: move clip, previous clip out-point and next clip in-point/start adjust. */
+export function slideClip(
+  clips: Record<ClipId, Clip>, trackClipIds: ClipId[], id: ClipId,
+  deltaSec: number, sourceDurations: Record<ClipId, number>,
+): TrimToolResult | null {
+  const sorted = trackClipsSorted(clips, trackClipIds);
+  const idx = sorted.findIndex((c) => c.id === id);
+  if (idx < 0 || deltaSec === 0) return null;
+  const clip = sorted[idx];
+  const prev = sorted[idx - 1];
+  const next = sorted[idx + 1];
+  let delta = deltaSec;
+  if (prev) {
+    const maxDelta = ((sourceDurations[prev.id] ?? Number.MAX_SAFE_INTEGER) - prev.outPoint) / getSafeSpeed(prev);
+    const minDelta = -(clipTimelineDuration(prev) - MIN_CLIP_SEC);
+    delta = Math.min(maxDelta, Math.max(minDelta, delta));
+  } else {
+    delta = Math.max(-clip.startOnTimeline, delta);
+  }
+  if (next) {
+    const maxDelta = clipTimelineDuration(next) - MIN_CLIP_SEC;
+    const minDelta = -next.inPoint / getSafeSpeed(next);
+    delta = Math.min(maxDelta, Math.max(minDelta, delta));
+  }
+  if (Math.abs(delta) < EPSILON) return null;
+  const result: TrimToolResult = { ...clips, [id]: { ...clip, startOnTimeline: clip.startOnTimeline + delta } };
+  if (prev) result[prev.id] = { ...prev, outPoint: prev.outPoint + delta * getSafeSpeed(prev) };
+  if (next) {
+    const inPoint = next.inPoint + delta * getSafeSpeed(next);
+    result[next.id] = { ...next, startOnTimeline: next.startOnTimeline + delta, inPoint };
+  }
+  return result;
+}
