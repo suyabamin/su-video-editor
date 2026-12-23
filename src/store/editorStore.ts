@@ -29,6 +29,9 @@ import type {
   LeftPanelTab,
   MediaAsset,
   MediaId,
+  ClipCrop,
+  KeyframeEasing,
+  KeyframeProperty,
   MediaKind,
   MonitorMode,
   RightPanelTab,
@@ -52,6 +55,14 @@ import { validateMediaFile } from '../lib/fileValidation.ts';
 import { generateThumbnails } from '../engine/thumbnails.ts';
 import { generateWaveformPeaks } from '../engine/waveform.ts';
 import { addMarker, nextMarker, prevMarker, removeMarker, type Marker } from '../engine/markers.ts';
+import {
+  clampKeyframeValue,
+  keyframesFor,
+  motionAt,
+  moveKeyframe as moveKf,
+  removeKeyframe as removeKf,
+  upsertKeyframe,
+} from '../engine/keyframes.ts';
 export type { Marker };
 import {
   createHistory,
@@ -113,7 +124,16 @@ function createDefaultTracks(): Track[] {
 function cloneSnapshot(tracks: Track[], clips: Record<ClipId, Clip>): TimelineSnapshot {
   const clonedClips: Record<ClipId, Clip> = {};
   for (const [id, clip] of Object.entries(clips)) {
-    clonedClips[id] = { ...clip };
+    clonedClips[id] = {
+      ...clip,
+      transform: clip.transform ? { ...clip.transform } : undefined,
+      crop: clip.crop ? { ...clip.crop } : undefined,
+      keyframes: clip.keyframes
+        ? Object.fromEntries(
+            Object.entries(clip.keyframes).map(([k, v]) => [k, v?.map((kf) => ({ ...kf }))]),
+          )
+        : undefined,
+    };
   }
   return {
     tracks: tracks.map((track) => ({
@@ -324,6 +344,14 @@ export interface EditorState {
       | { kind: 'audio'; config: AudioEffectConfig }
       | { kind: 'video'; config: VideoEffectConfig },
   ) => void;
+  setMotionValue: (id: ClipId, prop: KeyframeProperty, value: number) => void;
+  toggleKeyframeAtPlayhead: (id: ClipId, prop: KeyframeProperty) => void;
+  removeKeyframeAt: (id: ClipId, prop: KeyframeProperty, time: number) => void;
+  moveKeyframeAt: (id: ClipId, prop: KeyframeProperty, from: number, to: number) => void;
+  setKeyframeEasing: (id: ClipId, prop: KeyframeProperty, time: number, easing: KeyframeEasing) => void;
+  jumpToKeyframe: (id: ClipId, prop: KeyframeProperty, direction: 'next' | 'prev') => void;
+  setClipCrop: (id: ClipId, crop: ClipCrop) => void;
+  applyPanZoom: (id: ClipId, preset: 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right') => void;
   undo: () => void;
   redo: () => void;
 }
@@ -1779,6 +1807,134 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       lastAddedClipId: null,
       editMessages: [],
     });
+  },
+
+
+  setMotionValue: (id, prop, value) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) return;
+    const v = clampKeyframeValue(prop, value);
+    const dur = clipTimelineDuration(clip);
+    const local = Math.min(dur, Math.max(0, state.playhead - clip.startOnTimeline));
+    let updated: Clip;
+    if (keyframesFor(clip, prop).length > 0) {
+      updated = upsertKeyframe(clip, prop, local, v);
+    } else if (prop === 'volume') {
+      updated = { ...clip, volume: v };
+    } else {
+      const tr = { ...clip.transform };
+      if (prop === 'positionX') tr.xPct = v;
+      if (prop === 'positionY') tr.yPct = v;
+      if (prop === 'scale') tr.scale = v;
+      if (prop === 'rotation') tr.rotationDeg = v;
+      if (prop === 'opacity') tr.opacity = v;
+      updated = { ...clip, transform: tr };
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  toggleKeyframeAtPlayhead: (id, prop) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) return;
+    const dur = clipTimelineDuration(clip);
+    const local = Math.min(dur, Math.max(0, state.playhead - clip.startOnTimeline));
+    const existing = keyframesFor(clip, prop).find((kf) => Math.abs(kf.time - local) <= 0.01);
+    const updated = existing
+      ? removeKf(clip, prop, existing.time)
+      : upsertKeyframe(clip, prop, local, motionAt(clip, local)[prop]);
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  removeKeyframeAt: (id, prop, time) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const updated = removeKf(clip, prop, time);
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  moveKeyframeAt: (id, prop, from, to) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const dur = clipTimelineDuration(clip);
+    const updated = moveKf(clip, prop, from, Math.min(dur, Math.max(0, to)));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  setKeyframeEasing: (id, prop, time, easing) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const found = keyframesFor(clip, prop).find((kf) => Math.abs(kf.time - time) <= 0.01);
+    if (!found) return;
+    const updated = upsertKeyframe(clip, prop, found.time, found.value, easing);
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  jumpToKeyframe: (id, prop, direction) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const local = state.playhead - clip.startOnTimeline;
+    const times = keyframesFor(clip, prop).map((kf) => kf.time);
+    const target =
+      direction === 'next'
+        ? times.find((t) => t > local + 0.01)
+        : [...times].reverse().find((t) => t < local - 0.01);
+    if (target !== undefined) set({ playhead: clip.startOnTimeline + target });
+  },
+
+  setClipCrop: (id, crop) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) return;
+    const clampSide = (n: number) => Math.min(45, Math.max(0, Number.isFinite(n) ? n : 0));
+    const updated: Clip = {
+      ...clip,
+      crop: {
+        left: clampSide(crop.left),
+        right: clampSide(crop.right),
+        top: clampSide(crop.top),
+        bottom: clampSide(crop.bottom),
+      },
+    };
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  applyPanZoom: (id, preset) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const dur = clipTimelineDuration(clip);
+    let updated = clip;
+    if (preset === 'zoom-in') {
+      updated = upsertKeyframe(upsertKeyframe(updated, 'scale', 0, 1, 'ease-in-out'), 'scale', dur, 1.3);
+    } else if (preset === 'zoom-out') {
+      updated = upsertKeyframe(upsertKeyframe(updated, 'scale', 0, 1.3, 'ease-in-out'), 'scale', dur, 1);
+    } else if (preset === 'pan-left') {
+      updated = upsertKeyframe(upsertKeyframe(updated, 'scale', 0, 1.2), 'scale', dur, 1.2);
+      updated = upsertKeyframe(upsertKeyframe(updated, 'positionX', 0, 6, 'ease-in-out'), 'positionX', dur, -6);
+    } else {
+      updated = upsertKeyframe(upsertKeyframe(updated, 'scale', 0, 1.2), 'scale', dur, 1.2);
+      updated = upsertKeyframe(upsertKeyframe(updated, 'positionX', 0, -6, 'ease-in-out'), 'positionX', dur, 6);
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
   undo: () => {

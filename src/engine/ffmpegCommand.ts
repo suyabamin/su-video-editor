@@ -1,5 +1,6 @@
 import { EXPORT_FPS, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
-import type { AudioEffectConfig, MediaId, VideoEffectConfig } from './types.ts';
+import { ffmpegKeyframeExpression, hasKeyframes } from './keyframes.ts';
+import type { AudioEffectConfig, Clip, MediaId, VideoEffectConfig } from './types.ts';
 
 export interface FFmpegInputFile {
   name: string;
@@ -195,7 +196,13 @@ function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[
     aseg.volume !== undefined && Number.isFinite(aseg.volume)
       ? Math.max(0, Math.min(2, aseg.volume))
       : 1;
-  ops.push(`volume=${formatSeconds(volume)}`);
+  if (aseg.volumeKeyframes && aseg.volumeKeyframes.length > 0) {
+    // Audio chain time is clip-local here (adelay is applied afterwards).
+    const expr = ffmpegKeyframeExpression('volume', aseg.volumeKeyframes, 0, volume);
+    ops.push(`volume=volume='${expr}':eval=frame`);
+  } else {
+    ops.push(`volume=${formatSeconds(volume)}`);
+  }
   const clipDur =
     aseg.clipDuration !== undefined && aseg.clipDuration > 0 ? aseg.clipDuration : segDur;
   const fadeIn = Math.max(0, Math.min(aseg.fadeInSec ?? 0, clipDur));
@@ -288,6 +295,44 @@ export function buildFFmpegCommand(
       ...buildVideoEnhancementFilters(seg.videoEffects ?? []),
     ];
     const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
+    // Phase 3 crop + keyframed motion (preview parity via same keyframe math).
+    const crop = seg.crop;
+    const cropOp =
+      crop && (crop.left > 0 || crop.right > 0 || crop.top > 0 || crop.bottom > 0)
+        ? `crop=w='trunc(iw*${formatSeconds(1 - (crop.left + crop.right) / 100)}/2)*2':h='trunc(ih*${formatSeconds(1 - (crop.top + crop.bottom) / 100)}/2)*2':x='iw*${formatSeconds(crop.left / 100)}':y='ih*${formatSeconds(crop.top / 100)}'`
+        : '';
+    const fakeClip = { keyframes: seg.keyframes } as Clip;
+    const tr = seg.transform ?? {};
+    const hasMotion =
+      hasKeyframes(fakeClip, 'positionX') ||
+      hasKeyframes(fakeClip, 'positionY') ||
+      hasKeyframes(fakeClip, 'scale') ||
+      hasKeyframes(fakeClip, 'rotation') ||
+      hasKeyframes(fakeClip, 'opacity') ||
+      (tr.xPct ?? 0) !== 0 ||
+      (tr.yPct ?? 0) !== 0 ||
+      (tr.scale ?? 1) !== 1 ||
+      (tr.rotationDeg ?? 0) !== 0 ||
+      (tr.opacity ?? 1) !== 1;
+    const kfExpr = (
+      prop: 'positionX' | 'positionY' | 'scale' | 'rotation' | 'opacity',
+      fallback: number,
+    ) => ffmpegKeyframeExpression(prop, seg.keyframes?.[prop], seg.timelineStart, fallback);
+    const scaleExpr = kfExpr('scale', tr.scale ?? 1);
+    const rotationExpr = kfExpr('rotation', tr.rotationDeg ?? 0);
+    const opacityExpr = kfExpr('opacity', tr.opacity ?? 1);
+    const posXExpr = kfExpr('positionX', tr.xPct ?? 0);
+    const posYExpr = kfExpr('positionY', tr.yPct ?? 0);
+    const motionOps: string[] = [];
+    if (hasMotion) {
+      motionOps.push('format=rgba');
+      motionOps.push(
+        `scale=w='max(2,trunc(iw*(${scaleExpr})/2)*2)':h='max(2,trunc(ih*(${scaleExpr})/2)*2)':eval=frame`,
+      );
+      motionOps.push(
+        `rotate=a='(${rotationExpr})*0.0174533':ow='ceil(abs(iw*cos((${rotationExpr})*0.0174533))+abs(ih*sin((${rotationExpr})*0.0174533)))':oh='ceil(abs(iw*sin((${rotationExpr})*0.0174533))+abs(ih*cos((${rotationExpr})*0.0174533)))':fillcolor=black@0`,
+      );
+    }
     const glow = Math.max(0, Math.min(1, seg.glow ?? 0));
     const rawTransitionSec = Math.max(0, Math.min(seg.transitionInSec ?? 0, segDur));
     // Floor at 10ms: formatSeconds rounds to 3 decimals, so a sub-ms
@@ -312,8 +357,10 @@ export function buildFFmpegCommand(
       setptsExpr,
       `fps=${EXPORT_FPS}`,
       ...transformOps,
+      ...(cropOp ? [cropOp] : []),
       ...effectOps,
       scalePad,
+      ...motionOps,
     ].join(',');
 
     const sourceChain =
@@ -327,13 +374,23 @@ export function buildFFmpegCommand(
       args.push('-i', fileName);
     }
 
+    // Opacity keyframes: scale the alpha plane per-frame via eq on the
+    // extracted alpha (alpha starts at 255 here, so eq contrast=opacity
+    // with brightness=0.5*(opacity-1) multiplies alpha by opacity).
+    let stageChain = sourceChain;
+    if (hasMotion) {
+      filters.push(`${stageChain}[vpre${i}]`);
+      stageChain =
+        `[vpre${i}]split[ob${i}][oa${i}];` +
+        `[oa${i}]alphaextract,eq=contrast='${opacityExpr}':brightness='0.5*((${opacityExpr})-1)':eval=frame[al${i}];` +
+        `[ob${i}][al${i}]alphamerge`;
+    }
     if (glow > 0) {
-      const baseLabel = `gbase${i}`;
-      filters.push(`${sourceChain}[${baseLabel}]`);
-      const glowChain = `[${baseLabel}]split[gb${i}][gs${i}];[gs${i}]gblur=sigma=12[gg${i}];[gb${i}][gg${i}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
+      filters.push(`${stageChain}[gbase${i}]`);
+      const glowChain = `[gbase${i}]split[gb${i}][gs${i}];[gs${i}]gblur=sigma=12[gg${i}];[gb${i}][gg${i}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
       filters.push(`${glowChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
     } else {
-      filters.push(`${sourceChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
+      filters.push(`${stageChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
     }
 
     // Slide reveals the incoming clip over the previous frame/black; it is
@@ -341,9 +398,11 @@ export function buildFFmpegCommand(
     const overlayPos =
       transitionSec > 0 && seg.transitionIn === 'slide'
         ? `x='max(0,main_w*(1-(t-${startStr})/${transitionDurStr}))':y=0`
-        : transitionSec > 0 && seg.transitionIn === 'zoom'
-          ? `x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'`
-          : '0:0';
+        : hasMotion
+          ? `x='(main_w-overlay_w)/2+(${posXExpr})*main_w/100':y='(main_h-overlay_h)/2+(${posYExpr})*main_h/100'`
+          : transitionSec > 0 && seg.transitionIn === 'zoom'
+            ? `x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'`
+            : '0:0';
     const outLabel = `vout${i}`;
     filters.push(
       `[${currentVideoLabel}][v${i}]overlay=${overlayPos}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,

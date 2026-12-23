@@ -11,6 +11,13 @@ export interface FrameTransform {
   rotation?: 0 | 90 | 180 | 270;
   flipH?: boolean;
   flipV?: boolean;
+  /** Keyframed/static motion (Phase 3). */
+  offsetXPct?: number;
+  offsetYPct?: number;
+  scale?: number;
+  rotationDeg?: number;
+  opacity?: number;
+  crop?: { left: number; right: number; top: number; bottom: number };
 }
 
 /** Compute an aspect-preserving letterboxed rectangle inside dstW x dstH. */
@@ -82,22 +89,42 @@ function drawFittedPass(
   alpha: number,
   composite: GlobalCompositeOperation | undefined,
   filterStr: string | undefined,
+  motion?: FrameTransform,
+  srcRect?: { sx: number; sy: number; sw: number; sh: number },
 ): void {
   ctx.save();
   if (composite) {
     ctx.globalCompositeOperation = composite;
   }
-  ctx.globalAlpha = alpha;
-  ctx.translate(width / 2 + (transition?.dx ?? 0), height / 2 + (transition?.dy ?? 0));
-  if (transition && transition.scale !== 1) {
-    ctx.scale(transition.scale, transition.scale);
+  ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+  ctx.translate(
+    width / 2 + (transition?.dx ?? 0) + ((motion?.offsetXPct ?? 0) / 100) * width,
+    height / 2 + (transition?.dy ?? 0) + ((motion?.offsetYPct ?? 0) / 100) * height,
+  );
+  const totalScale = (transition?.scale ?? 1) * (motion?.scale ?? 1);
+  if (totalScale !== 1) {
+    ctx.scale(totalScale, totalScale);
   }
   ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-  ctx.rotate((rotation * Math.PI) / 180);
+  ctx.rotate(((rotation + (motion?.rotationDeg ?? 0)) * Math.PI) / 180);
   if (filterStr && filterStr !== 'none' && 'filter' in ctx) {
     ctx.filter = filterStr;
   }
-  ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+  if (srcRect) {
+    ctx.drawImage(
+      source,
+      srcRect.sx,
+      srcRect.sy,
+      srcRect.sw,
+      srcRect.sh,
+      -drawW / 2,
+      -drawH / 2,
+      drawW,
+      drawH,
+    );
+  } else {
+    ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+  }
   ctx.restore();
 }
 
@@ -118,8 +145,25 @@ export function renderFrame(
   const rotation = transform?.rotation ?? 0;
   const flipH = transform?.flipH ?? false;
   const flipV = transform?.flipV ?? false;
+  const crop = transform?.crop;
+  const srcRect = crop
+    ? {
+        sx: (Math.min(45, Math.max(0, crop.left)) / 100) * srcW,
+        sy: (Math.min(45, Math.max(0, crop.top)) / 100) * srcH,
+        sw:
+          srcW *
+          (1 -
+            (Math.min(45, Math.max(0, crop.left)) + Math.min(45, Math.max(0, crop.right))) /
+              100),
+        sh:
+          srcH *
+          (1 -
+            (Math.min(45, Math.max(0, crop.top)) + Math.min(45, Math.max(0, crop.bottom))) /
+              100),
+      }
+    : undefined;
 
-  const rect = computeRotatedFitRect(srcW, srcH, width, height, rotation);
+  const rect = computeRotatedFitRect(srcRect?.sw ?? srcW, srcRect?.sh ?? srcH, width, height, rotation);
   if (rect.w <= 0 || rect.h <= 0) {
     return;
   }
@@ -127,7 +171,7 @@ export function renderFrame(
   const drawW = rotation === 90 || rotation === 270 ? rect.h : rect.w;
   const drawH = rotation === 90 || rotation === 270 ? rect.w : rect.h;
   const transition = effects?.transition;
-  const baseAlpha = transition?.alpha ?? 1;
+  const baseAlpha = (transition?.alpha ?? 1) * (transform?.opacity ?? 1);
 
   drawFittedPass(
     ctx,
@@ -143,6 +187,8 @@ export function renderFrame(
     baseAlpha,
     undefined,
     effects?.filter,
+    transform,
+    srcRect,
   );
 
   if (effects && effects.glow > 0) {
@@ -160,6 +206,8 @@ export function renderFrame(
       baseAlpha * effects.glow,
       'screen',
       'blur(12px)',
+      transform,
+      srcRect,
     );
   }
 }

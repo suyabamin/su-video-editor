@@ -1634,3 +1634,11 @@ body,
 .cf-marker-btn { background:none; border:none; color:#f5c542; cursor:pointer; font-size:11px; padding:0 1px; min-height:18px; }
 .cf-marker-remove { background:none; border:none; color:var(--cf-text-muted, #9aa); cursor:pointer; font-size:11px; padding:0 1px; min-height:18px; }
 .cf-tool-razor .cf-clip-block { cursor: crosshair; }
+
+/* Phase 3 keyframe controls */
+.cf-kf-hint { font-size: 12px; margin: 0 0 8px; }
+.cf-kf-controls { display: inline-flex; gap: 4px; margin-left: auto; }
+.cf-kf-nav, .cf-kf-diamond { min-width: 32px; min-height: 32px; padding: 2px 6px; }
+.cf-kf-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.cf-kf-chip { display: inline-flex; border: 1px solid var(--cf-border, #444); border-radius: 999px; overflow: hidden; }
+.cf-kf-chip-main, .cf-kf-chip-x { background: transparent; color: inherit; border: 0; min-height: 32px; padding: 2px 8px; cursor: pointer; }
