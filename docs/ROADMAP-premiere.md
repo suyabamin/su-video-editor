@@ -254,6 +254,8 @@ adjustment layer নিচের clip বদলায় কিনা; nested ex
 **Risks:** Filtergraph বিস্ফোরণ, export ধীর/memory; nested sequence জটিলতা — সরল সংস্করণে সীমা রাখা।
 **Acceptance:** প্রতিটা compositing feature export frame দিয়ে প্রমাণিত, পুরনো timeline ভাঙে না।
 
+**Status (2026-12-24):** Implemented and verified (244/244 tests, headless Chromium preview + 720p export pixel checks for chroma/mask/blend/adjustment/nested). Partial: mask keyframes not implemented (static mask); nested sequence is a session snapshot flattened at preview/export, not an editable nested timeline; despill green/blue only. Details in `docs/CHECKLIST.md` Phase 6.
+
 ---
 
 ## Phase 7 — Export Presets, Bitrate/FPS, 4K, GIF/WebM
