@@ -1,5 +1,6 @@
 import { buildExportPlan, type ResolutionPreset } from '../../engine/exportPlan.ts';
 import { buildFFmpegCommand } from '../../engine/ffmpegCommand.ts';
+import type { CubeLut } from '../../engine/lut.ts';
 import type { Clip, ClipId, MediaAsset, MediaId, Track } from '../../engine/types.ts';
 import { formatExportErrorMessage } from '../../workers/exportError.ts';
 import {
@@ -11,6 +12,7 @@ export interface ExportInput {
   tracks: Track[];
   clips: Record<ClipId, Clip>;
   media: Record<MediaId, MediaAsset>;
+  luts?: Record<string, CubeLut>;
 }
 
 export type ExportTask = Promise<Blob> & {
@@ -57,6 +59,7 @@ export function startExport(
     tracks: input.tracks,
     clips: input.clips,
     media: input.media,
+    luts: input.luts,
     resolution,
   });
 

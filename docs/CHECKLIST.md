@@ -146,3 +146,12 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Preview interpolation (canvas) and export parity (FFmpeg per-frame scale/rotate/overlay/alpha/volume expressions from same keyframe math)
 - [x] Verified headless Chromium (synthetic media): scale 100→160%, positionX 0→25%, opacity 100→50%, volume 100→10% keyframed via UI; 720p export H.264+AAC 6.000s full decode; exported frames show growing/shifting/fading subject; volume mean -21.7 dB (first 1s) → -35.9 dB (last 1s); overflow 0, console errors 0, storage empty
 - [ ] Manual: real-device touch keyframe editing, live Vercel verification
+
+## Phase 4 — Color Panel + LUT (2026-12-24)
+- [x] Original color panel: temperature/tint/exposure/contrast/highlights/shadows/whites/blacks/saturation/vibrance/sharpness, HSL secondary (8 hue ranges), RGB/master curves canvas, histogram + luma waveform scopes, original look presets, before/after bypass, reset
+- [x] `.cube` 3D LUT import (session RAM only, size/domain validation), intensity slider; preview trilinear CPU application, export via FFmpeg `lut3d` with intensity baked into the LUT file written to worker MEMFS
+- [x] Preview CPU grading on transparent offscreen (letterbox stays black); export mapping: eq + colorchannelmixer + vibrance + huesaturation + curves (tonal ranges in master curve) + lut3d + unsharp
+- [x] Verified headless Chromium (synthetic red/grey/blue media + swap-RB .cube): preview avg RGB 126.9/42.7/127.8 -> exposure+40/temperature+50/shadows+30 -> 149.2/61.7/133.8 -> LUT swap -> 133.8/61.7/149.2; before/after bypass restored original; scopes rendered; overflow 0 desktop/mobile/tablet; console errors 0; storage empty; crossOriginIsolated=true
+- [x] 720p export H.264+AAC 4.000s full decode OK; exported frame avg RGB 137/87/158 vs source 126/54/125 (brighter, blue>red from LUT swap; preview is a close CPU approximation, not bit-identical)
+- [x] Fixed inverted FFmpeg eq gamma exposure mapping found during parity measurement (gamma>1 brightens) and color slider keyboard focus loss
+- [ ] Manual: real-media grading, real-device touch, live Vercel verification

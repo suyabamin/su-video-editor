@@ -58,6 +58,8 @@ export interface Clip {
   keyframes?: Partial<Record<KeyframeProperty, Keyframe[]>>;
   /** Crop as percent of source width/height removed from each side (0..45). */
   crop?: ClipCrop;
+  /** Phase 4 professional color grade (session-only LUT referenced by id). */
+  colorGrade?: ColorGrade;
   targetLoudness?: number; // LUFS for loudnorm (audio stabilizer)
   maxPeak?: number; // 0..1 for compressor/noise reducer
   noiseReduction?: number; // 0..1 noise reduction amount
@@ -91,7 +93,7 @@ export interface Track {
 
 export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
 export type LeftPanelTab = 'project' | 'effects';
-export type RightPanelTab = 'properties' | 'effects';
+export type RightPanelTab = 'properties' | 'effects' | 'color';
 export type MonitorMode = 'dual' | 'source' | 'program';
 
 export type AudioEffectType = 'stabilizer' | 'noise-remover' | 'compressor' | 'equalizer';
@@ -145,4 +147,43 @@ export interface ClipCrop {
   right: number;
   top: number;
   bottom: number;
+}
+
+export type HslHue = 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'magenta';
+
+export interface HslAdjustment {
+  saturation: number; // -1..1
+  luminance: number; // -1..1
+}
+
+export interface CurvePoint {
+  x: number; // 0..1
+  y: number; // 0..1
+}
+
+export interface ColorCurves {
+  master: CurvePoint[];
+  red: CurvePoint[];
+  green: CurvePoint[];
+  blue: CurvePoint[];
+}
+
+/** Original ClipForge color-grade model; all scalar controls are -1..1 unless noted. */
+export interface ColorGrade {
+  temperature: number;
+  tint: number;
+  exposure: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  whites: number;
+  blacks: number;
+  saturation: number;
+  vibrance: number;
+  sharpness: number; // 0..1
+  hsl: Partial<Record<HslHue, HslAdjustment>>;
+  curves: ColorCurves;
+  lutId?: string;
+  lutIntensity: number; // 0..1
+  presetId?: string;
 }

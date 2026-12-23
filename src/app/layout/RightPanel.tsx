@@ -1,3 +1,4 @@
+import { ColorPanel } from '../../features/effects/ColorPanel.tsx';
 import { PropertiesPanel } from '../../features/properties/PropertiesPanel.tsx';
 import { useEditorStore } from '../../store/editorStore.ts';
 import { ResizeHandle } from './ResizeHandle.tsx';
@@ -29,10 +30,19 @@ export function RightPanel() {
           >
             Effect Controls
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={rightTab === 'color'}
+            className={`cf-tab${rightTab === 'color' ? ' cf-tab-active' : ''}`}
+            onClick={() => setRightTab('color')}
+          >
+            Color
+          </button>
         </div>
       </div>
       <div className="cf-panel-body">
-        <PropertiesPanel />
+        {rightTab === 'color' ? <ColorPanel /> : <PropertiesPanel />}
       </div>
     </aside>
   );

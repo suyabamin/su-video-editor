@@ -89,6 +89,8 @@ export function PreviewCanvas() {
   const clips = useEditorStore((s) => s.clips);
   const playhead = useEditorStore((s) => s.playhead);
   const isPlaying = useEditorStore((s) => s.isPlaying);
+  const luts = useEditorStore((s) => s.luts);
+  const colorBypass = useEditorStore((s) => s.colorBypass);
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
 
@@ -198,7 +200,7 @@ export function PreviewCanvas() {
       const state = useEditorStore.getState();
       const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
       const effects = liveClip
-        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT)
+        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT, { lut: liveClip.colorGrade?.lutId ? state.luts[liveClip.colorGrade.lutId] : undefined, bypassColor: state.colorBypass })
         : undefined;
       renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
       drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -222,6 +224,8 @@ export function PreviewCanvas() {
     playhead,
     fontTick,
     hasClips,
+    luts,
+    colorBypass,
   ]);
 
   // Video render loop and playback/playhead/volume synchronization.
@@ -257,7 +261,7 @@ export function PreviewCanvas() {
           }
         : undefined;
       const effects = liveClip
-        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT)
+        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT, { lut: liveClip.colorGrade?.lutId ? state.luts[liveClip.colorGrade.lutId] : undefined, bypassColor: state.colorBypass })
         : undefined;
       renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
       drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -404,6 +408,8 @@ export function PreviewCanvas() {
     <div className="cf-preview-stage">
       <canvas
         ref={canvasRef}
+        id="cf-program-canvas"
+        data-testid="program-canvas"
         className="cf-preview-canvas"
         width={CANVAS_WIDTH}
         height={CANVAS_HEIGHT}

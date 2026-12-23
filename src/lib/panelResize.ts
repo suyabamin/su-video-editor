@@ -50,7 +50,7 @@ export const WORKSPACE_PRESETS: Record<WorkspacePreset, WorkspaceLayout> = {
     showRightPanel: true,
     monitorMode: 'program',
     leftTab: 'project',
-    rightTab: 'effects',
+    rightTab: 'color',
   },
   audio: {
     leftWidth: 260,

@@ -20,6 +20,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
   const tracks = useEditorStore((s) => s.tracks);
   const clips = useEditorStore((s) => s.clips);
   const media = useEditorStore((s) => s.media);
+  const luts = useEditorStore((s) => s.luts);
 
   const [resolution, setResolution] = useState<ResolutionPreset>('720p');
   const [isExporting, setIsExporting] = useState(false);
@@ -51,7 +52,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     };
   }, [isExporting, progressTick]);
 
-  const plan = buildExportPlan({ tracks, clips, media, resolution });
+  const plan = buildExportPlan({ tracks, clips, media, luts, resolution });
   const clipCount = Object.keys(clips).length;
   const durationSec = 'error' in plan ? 0 : plan.duration;
   const warnings = 'error' in plan ? [] : plan.warnings;
@@ -67,7 +68,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     setIsStalledWarning(false);
     setProgressTick((n) => n + 1);
 
-    const task = startExport({ tracks, clips, media }, resolution, (percent) => {
+    const task = startExport({ tracks, clips, media, luts }, resolution, (percent) => {
       setProgress(percent);
       setIsStalledWarning(false);
       setProgressTick((n) => n + 1);

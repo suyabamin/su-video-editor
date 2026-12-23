@@ -1,4 +1,5 @@
-﻿import type { FrameEffects, TransitionTransform } from './effects.ts';
+﻿import { applyColorGradeToRgba } from './colorGrade.ts';
+import type { FrameEffects, TransitionTransform } from './effects.ts';
 
 export interface FitRect {
   x: number;
@@ -173,23 +174,48 @@ export function renderFrame(
   const transition = effects?.transition;
   const baseAlpha = (transition?.alpha ?? 1) * (transform?.opacity ?? 1);
 
-  drawFittedPass(
-    ctx,
-    source,
-    width,
-    height,
-    drawW,
-    drawH,
-    rotation,
-    flipH,
-    flipV,
-    transition,
-    baseAlpha,
-    undefined,
-    effects?.filter,
-    transform,
-    srcRect,
-  );
+  if (effects?.colorGrade && typeof document !== 'undefined') {
+    // Grade on a transparent offscreen so letterbox black is not lifted.
+    const off = document.createElement('canvas');
+    off.width = width;
+    off.height = height;
+    const offCtx = off.getContext('2d');
+    if (offCtx) {
+      drawFittedPass(
+        offCtx, source, width, height, drawW, drawH, rotation, flipH, flipV,
+        transition, baseAlpha, undefined, effects.filter, transform, srcRect,
+      );
+      try {
+        const image = offCtx.getImageData(0, 0, width, height);
+        applyColorGradeToRgba(image.data, width, height, effects.colorGrade, effects.lut);
+        offCtx.putImageData(image, 0, 0);
+      } catch {
+        // Canvas tainting should not happen for blob media; fall through ungraded.
+      }
+      ctx.drawImage(off, 0, 0);
+    } else {
+      drawFittedPass(ctx, source, width, height, drawW, drawH, rotation, flipH, flipV,
+        transition, baseAlpha, undefined, effects.filter, transform, srcRect);
+    }
+  } else {
+    drawFittedPass(
+      ctx,
+      source,
+      width,
+      height,
+      drawW,
+      drawH,
+      rotation,
+      flipH,
+      flipV,
+      transition,
+      baseAlpha,
+      undefined,
+      effects?.filter,
+      transform,
+      srcRect,
+    );
+  }
 
   if (effects && effects.glow > 0) {
     drawFittedPass(

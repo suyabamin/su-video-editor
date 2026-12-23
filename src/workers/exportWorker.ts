@@ -90,6 +90,12 @@ async function handleStart(
       }
     }
 
+    if (plan?.lutFiles) {
+      for (const lutFile of plan.lutFiles) {
+        await ffmpeg.writeFile(lutFile.name, new TextEncoder().encode(lutFile.content));
+        createdFiles.push(lutFile.name);
+      }
+    }
     const cmdSpec = plan ? buildFFmpegCommand(plan, audioCapableInputs) : null;
     const finalArgs = cmdSpec ? cmdSpec.args : args;
 
