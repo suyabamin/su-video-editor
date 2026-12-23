@@ -46,7 +46,8 @@ function buildVideoEffectFilters(seg: VideoSegment): string[] {
   const contrast = (seg.contrast ?? 1) * (1 + (g?.contrast ?? 0));
   const saturation = (seg.saturation ?? 1) * (1 + (g?.saturation ?? 0));
   const exposure = (seg.exposure ?? 0) + (g?.exposure ?? 0);
-  const gamma = 2 ** -exposure;
+  // FFmpeg eq gamma > 1 brightens midtones (verified with system FFmpeg).
+  const gamma = 2 ** exposure;
   const temperature = (seg.temperature ?? 0) + (g?.temperature ?? 0);
   const blurPx = seg.blurPx ?? 0;
 

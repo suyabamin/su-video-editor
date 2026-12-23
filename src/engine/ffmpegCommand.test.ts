@@ -396,7 +396,7 @@ describe('buildFFmpegCommand', () => {
     const joined = cmd.args.join(' ');
 
     expect(joined).not.toContain('drawtext');
-    expect(filterArg).toContain('eq=brightness=-0.25:contrast=1.2:saturation=1.5:gamma=0.5');
+    expect(filterArg).toContain('eq=brightness=-0.25:contrast=1.2:saturation=1.5:gamma=2');
     expect(filterArg).toContain('colorchannelmixer=rr=1.1:gg=1:bb=0.9');
     expect(filterArg).toContain('gblur=sigma=2.5');
     expect(filterArg).toContain('gblur=sigma=12');

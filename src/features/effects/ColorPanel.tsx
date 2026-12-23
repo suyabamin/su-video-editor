@@ -39,6 +39,12 @@ function GradeSlider({
   onCommit: (value: number) => void;
 }) {
   const [local, setLocal] = useState(Math.round(value * 100));
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    // Sync when preset/reset changes the committed value externally.
+    setPrevValue(value);
+    setLocal(Math.round(value * 100));
+  }
   const commit = () => onCommit(local / 100);
   return (
     <div className="cf-prop-group">
@@ -146,6 +152,11 @@ function CurvesEditor({
   const [channel, setChannel] = useState<keyof ColorCurves>('master');
   const [pointIndex, setPointIndex] = useState(2);
   const [local, setLocal] = useState<ColorCurves>(curves);
+  const [prevCurves, setPrevCurves] = useState(curves);
+  if (curves !== prevCurves) {
+    setPrevCurves(curves);
+    setLocal(curves);
+  }
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragging = useRef<number | null>(null);
 
@@ -265,7 +276,6 @@ function CurvesEditor({
         </select>
       </label>
       <GradeSlider
-        key={`${channel}-${pointIndex}-${Math.round((local[channel][pointIndex]?.y ?? 0.5) * 100)}`}
         label="Curve point value"
         value={local[channel][pointIndex]?.y ?? 0.5}
         min={0}
@@ -354,7 +364,7 @@ export function ColorPanel() {
           </div>
           {BASIC_SLIDERS.map(({ key, label, min, max }) => (
             <GradeSlider
-              key={`${key}-${Math.round(grade[key] * 100)}`}
+              key={key}
               label={label}
               value={grade[key]}
               min={min}
@@ -382,7 +392,6 @@ export function ColorPanel() {
             </select>
           </label>
           <GradeSlider
-            key={`hsl-sat-${hue}-${Math.round(hsl.saturation * 100)}`}
             label="HSL saturation"
             value={hsl.saturation}
             min={-100}
@@ -392,7 +401,6 @@ export function ColorPanel() {
             }
           />
           <GradeSlider
-            key={`hsl-lum-${hue}-${Math.round(hsl.luminance * 100)}`}
             label="HSL luminance"
             value={hsl.luminance}
             min={-100}
@@ -408,7 +416,6 @@ export function ColorPanel() {
         <div className="cf-accordion-header"><span>Curves</span></div>
         <div className="cf-accordion-body">
           <CurvesEditor
-            key={JSON.stringify(grade.curves)}
             curves={grade.curves}
             onCommit={(curves) => setColorGrade(clip.id, { curves, presetId: undefined })}
           />
@@ -432,7 +439,6 @@ export function ColorPanel() {
           {lut && (
             <>
               <GradeSlider
-                key={`lut-${Math.round(grade.lutIntensity * 100)}`}
                 label="LUT intensity"
                 value={grade.lutIntensity}
                 min={0}
