@@ -9,10 +9,14 @@ import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
 import { normalizeColorGrade } from './colorGrade.ts';
 import { serializeCubeLut, type CubeLut } from './lut.ts';
+import { normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { cloneMasterAudio, cloneTrackAudioMix, defaultMasterAudio, trackMixFor } from './audioMix.ts';
 import type {
   AudioEffectConfig,
+  BlendMode,
+  ChromaKey,
   Clip,
+  ClipMask,
   ClipCrop,
   ColorGrade,
   ClipTransform,
@@ -67,6 +71,29 @@ export interface VideoSegment {
   crop?: ClipCrop;
   colorGrade?: ColorGrade;
   lutFile?: string;
+  order?: number;
+  chromaKey?: ChromaKey;
+  mask?: ClipMask;
+  blendMode?: BlendMode;
+}
+
+export interface AdjustmentSegment {
+  timelineStart: number;
+  timelineEnd: number;
+  order: number;
+  brightness?: number;
+  contrast?: number;
+  saturation?: number;
+  exposure?: number;
+  temperature?: number;
+  blurPx?: number;
+  glow?: number;
+  colorGrade?: ColorGrade;
+  lutFile?: string;
+  chromaKey?: ChromaKey;
+  mask?: ClipMask;
+  blendMode?: BlendMode;
+  opacity?: number;
 }
 
 export interface AudioSegment {
@@ -111,6 +138,7 @@ export interface ExportPlan {
   lutFiles?: ExportLutFile[];
   resolution: ExportResolution;
   videoSegments: VideoSegment[];
+  adjustmentSegments?: AdjustmentSegment[];
   audioSegments: AudioSegment[];
   textSegments?: TextSegment[];
   audioMaster?: MasterAudioSettings;
@@ -137,13 +165,26 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const videoSegments: VideoSegment[] = [];
   const audioSegments: AudioSegment[] = [];
   const textSegments: TextSegment[] = [];
+  const adjustmentSegments: AdjustmentSegment[] = [];
+  let compositingOrder = 0;
   const warnings: string[] = [];
   const lutFiles: ExportLutFile[] = [];
   const lutFileByKey = new Map<string, string>();
   let maxDuration = 0;
 
   const anySolo = input.tracks.some((t) => t.solo);
-  for (const track of input.tracks) {
+  const processTracks = (
+    tracksList: Track[],
+    clipsMap: Record<ClipId, Clip>,
+    timeOffset: number,
+    timeScale: number,
+    parentClip: Clip | undefined,
+    depth: number,
+    windowStart = 0,
+    windowEnd = Number.POSITIVE_INFINITY,
+  ): void => {
+  if (depth > 4) return;
+  for (const track of tracksList) {
     if (track.muted && track.kind !== 'video') {
       continue;
     }
@@ -151,7 +192,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     const audioAudible = !anySolo || Boolean(track.solo);
 
     const trackClips = track.clipIds
-      .map((id) => input.clips[id])
+      .map((id) => clipsMap[id])
       .filter((clip): clip is Clip => clip !== undefined)
       .sort((a, b) => a.startOnTimeline - b.startOnTimeline);
 
@@ -161,15 +202,18 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
         continue;
       }
       for (const clip of trackClips) {
-        const start = clip.startOnTimeline;
-        const end = clipEnd(clip);
+        const rawStart = timeOffset + clip.startOnTimeline * timeScale;
+        const rawEnd = rawStart + clipTimelineDuration(clip) * timeScale;
+        const start = Math.max(rawStart, windowStart);
+        const end = Math.min(rawEnd, windowEnd);
+        if (end <= start) continue;
         if (end > maxDuration) {
           maxDuration = end;
         }
         const defaults = withTextDefaults(clip);
         const fontEntry = fontById(defaults.fontId);
         const box = textBox(clip, targetResolution.width, targetResolution.height);
-        const dur = clipTimelineDuration(clip);
+        const dur = end - start;
         const faded = setFades(clip, defaults.fadeInSec, defaults.fadeOutSec, dur);
         textSegments.push({
           text: defaults.text,
@@ -189,21 +233,77 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     }
 
     for (const clip of trackClips) {
+      const normalized = withClipDefaults(clip);
+      const effects = withEffectDefaults(clip);
+      const speed = withSpeedDefault(clip).speed / timeScale;
+      const rawStart = timeOffset + clip.startOnTimeline * timeScale;
+      const rawEnd = rawStart + clipTimelineDuration(clip) * timeScale;
+      const start = Math.max(rawStart, windowStart);
+      const end = Math.min(rawEnd, windowEnd);
+      const dur = end - start;
+      if (dur <= 0) continue;
+      const sourceIn = clip.inPoint + Math.max(0, start - rawStart) * speed;
+      if (end > maxDuration) maxDuration = end;
+
+      if (clip.nested) {
+        const parentSpeed = withSpeedDefault(clip).speed;
+        processTracks(
+          clip.nested.tracks,
+          clip.nested.clips,
+          start - (clip.inPoint * timeScale) / parentSpeed,
+          timeScale / parentSpeed,
+          clip,
+          depth + 1,
+          start,
+          end,
+        );
+        continue;
+      }
+
+      if (track.kind === 'adjustment' || clip.adjustment) {
+        if (!track.hidden) {
+          const grade = clip.colorGrade ? normalizeColorGrade(clip.colorGrade) : undefined;
+          let lutFile: string | undefined;
+          if (grade?.lutId) {
+            const lut = input.luts?.[grade.lutId];
+            if (lut) {
+              const key = `${grade.lutId}:${grade.lutIntensity}`;
+              lutFile = lutFileByKey.get(key);
+              if (!lutFile) {
+                lutFile = `lut${lutFiles.length}.cube`;
+                lutFileByKey.set(key, lutFile);
+                lutFiles.push({ name: lutFile, content: serializeCubeLut(lut, grade.lutIntensity) });
+              }
+            } else {
+              warnings.push('An adjustment layer references a LUT that is no longer in this session; exported without it.');
+            }
+          }
+          adjustmentSegments.push({
+            timelineStart: start,
+            timelineEnd: end,
+            order: compositingOrder++,
+            brightness: effects.brightness,
+            contrast: effects.contrast,
+            saturation: effects.saturation,
+            exposure: effects.exposure,
+            temperature: effects.temperature,
+            blurPx: effects.blurPx,
+            glow: effects.glow,
+            colorGrade: grade,
+            lutFile,
+            chromaKey: normalizeChromaKey(clip.chromaKey?.enabled ? clip.chromaKey : parentClip?.chromaKey),
+            mask: normalizeClipMask(clip.mask?.enabled ? clip.mask : parentClip?.mask),
+            blendMode: normalizeBlendMode(clip.blendMode && clip.blendMode !== 'normal' ? clip.blendMode : parentClip?.blendMode),
+            opacity: clip.transform?.opacity,
+          });
+        }
+        continue;
+      }
+
       const asset = input.media[clip.mediaId];
       if (!asset) {
         continue;
       }
-
-      const normalized = withClipDefaults(clip);
-      const effects = withEffectDefaults(clip);
-      const speed = withSpeedDefault(clip).speed;
-      const dur = clipTimelineDuration(clip);
-      const start = clip.startOnTimeline;
-      const end = clipEnd(clip);
-      if (end > maxDuration) {
-        maxDuration = end;
-      }
-
       if (track.kind === 'video' && !track.hidden && (asset.kind === 'video' || asset.kind === 'image')) {
         const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
         const grade = clip.colorGrade ? normalizeColorGrade(clip.colorGrade) : undefined;
@@ -228,7 +328,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           kind: asset.kind,
           timelineStart: start,
           timelineEnd: end,
-          sourceIn: asset.kind === 'image' ? 0 : clip.inPoint,
+          sourceIn: asset.kind === 'image' ? 0 : sourceIn,
           speed: asset.kind === 'video' ? speed : 1,
           rotation: normalized.rotation,
           flipH: normalized.flipH,
@@ -248,6 +348,10 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           crop: clip.crop,
           colorGrade: grade,
           lutFile,
+          order: compositingOrder++,
+          chromaKey: normalizeChromaKey(clip.chromaKey?.enabled ? clip.chromaKey : parentClip?.chromaKey),
+          mask: normalizeClipMask(clip.mask?.enabled ? clip.mask : parentClip?.mask),
+          blendMode: normalizeBlendMode(clip.blendMode && clip.blendMode !== 'normal' ? clip.blendMode : parentClip?.blendMode),
         });
         if (asset.kind === 'video' && !track.muted && audioAudible) {
           audioSegments.push({
@@ -255,7 +359,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             sourceUrl: asset.url,
             timelineStart: start,
             timelineEnd: end,
-            sourceIn: clip.inPoint,
+            sourceIn,
             fromVideoClipId: clip.id,
             speed,
             volume: normalized.volume,
@@ -277,7 +381,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           sourceUrl: asset.url,
           timelineStart: start,
           timelineEnd: end,
-          sourceIn: clip.inPoint,
+          sourceIn,
           speed,
           volume: normalized.volume,
           fadeInSec: normalized.fadeInSec,
@@ -291,6 +395,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       }
     }
   }
+  };
+  processTracks(input.tracks, input.clips, 0, 1, undefined, 0);
 
   if (maxDuration > MAX_EXPORT_SECONDS) {
     warnings.push('Long export: this may take several minutes or run out of memory.');
@@ -300,6 +406,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     duration: maxDuration,
     resolution: targetResolution,
     videoSegments,
+    adjustmentSegments,
     audioSegments,
     textSegments,
     lutFiles,

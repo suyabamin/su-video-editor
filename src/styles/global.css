@@ -1674,3 +1674,15 @@ body,
   .cf-mix-check, .cf-audio-mixer select { min-height:44px; }
   .cf-mix-eq-params input[type='number'] { min-height:44px; font-size:16px; }
 }
+
+/* Phase 6 compositing */
+.cf-track-badge-adjustment { background: #315c63; color: #dff8fb; }
+.cf-clip-adjustment {
+  background: repeating-linear-gradient(135deg, #24545c 0 10px, #2d6871 10px 20px);
+  border-color: #62b6c2;
+}
+.cf-clip-nested {
+  background: repeating-linear-gradient(135deg, #4c3d78 0 10px, #5d4b8f 10px 20px);
+  border-color: #a58fe0;
+}
+.cf-compositing-panel input[type='color'] { width: 52px; min-height: 32px; padding: 2px; }

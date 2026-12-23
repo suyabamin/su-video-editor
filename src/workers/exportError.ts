@@ -9,5 +9,13 @@ export function formatExportErrorMessage(err: unknown, logLines: readonly string
   if (OOM_PATTERN.test(rawMessage) || logLines.some((line) => OOM_PATTERN.test(line))) {
     return OOM_EXPORT_ERROR_MESSAGE;
   }
-  return rawMessage || 'Export failed.';
+  const detail = logLines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(-6)
+    .join(' | ');
+  if (rawMessage && detail && !rawMessage.includes(detail)) {
+    return `${rawMessage} ${detail}`;
+  }
+  return rawMessage || detail || 'Export failed.';
 }

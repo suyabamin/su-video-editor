@@ -1,7 +1,8 @@
 import { withEffectDefaults } from './clipDefaults.ts';
 import { isNeutralColorGrade, normalizeColorGrade } from './colorGrade.ts';
 import type { CubeLut } from './lut.ts';
-import type { Clip, ColorGrade, TransitionKind } from './types.ts';
+import { clipCompositing } from './compositing.ts';
+import type { BlendMode, ChromaKey, Clip, ClipMask, ColorGrade, TransitionKind } from './types.ts';
 
 export interface ColorMatrix {
   brightness: number;
@@ -25,6 +26,9 @@ export interface FrameEffects {
   transition: TransitionTransform;
   colorGrade?: ColorGrade;
   lut?: CubeLut;
+  chromaKey?: ChromaKey;
+  mask?: ClipMask;
+  blendMode?: BlendMode;
 }
 
 const NEUTRAL_TRANSFORM: TransitionTransform = {
@@ -151,5 +155,6 @@ export function frameEffectsFor(
     transition: computeTransitionState(d, playhead, frameW, frameH),
     colorGrade: hasGrade ? grade : undefined,
     lut: hasGrade && grade?.lutId ? options?.lut : undefined,
+    ...clipCompositing(clip),
   };
 }

@@ -432,7 +432,7 @@ export function AudioMixer() {
       </section>
 
       {tracks
-        .filter((track) => track.kind !== 'text')
+        .filter((track) => track.kind === 'video' || track.kind === 'audio')
         .map((track) => (
           <TrackStrip key={track.id} track={track} />
         ))}

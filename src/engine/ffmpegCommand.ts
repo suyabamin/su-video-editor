@@ -1,4 +1,5 @@
-import { EXPORT_FPS, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
+import { EXPORT_FPS, type AdjustmentSegment, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
+import { hexToRgb, normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { ffmpegKeyframeExpression, hasKeyframes } from './keyframes.ts';
 import { evaluateCurve, normalizeColorGrade, HSL_HUES } from './colorGrade.ts';
 import type { AudioEffectConfig, Clip, MasterAudioSettings, MediaId, VideoEffectConfig } from './types.ts';
@@ -40,7 +41,7 @@ function formatSigned(val: number): string {
   return Object.is(rounded, -0) ? '0' : rounded.toString();
 }
 
-function buildVideoEffectFilters(seg: VideoSegment): string[] {
+function buildVideoEffectFilters(seg: VideoSegment | AdjustmentSegment): string[] {
   const ops: string[] = [];
   const brightness = seg.brightness ?? 0;
   const g = seg.colorGrade ? normalizeColorGrade(seg.colorGrade) : null;
@@ -348,6 +349,124 @@ function findMatchingVideoEntry(
   );
 }
 
+
+function chromaKeyOps(seg: VideoSegment | AdjustmentSegment): string[] {
+  const key = normalizeChromaKey(seg.chromaKey);
+  if (!key.enabled) return [];
+  const rgb = hexToRgb(key.color);
+  const ops = [
+    'format=rgba',
+    `chromakey=color=0x${key.color.slice(1)}:similarity=${formatSeconds(0.01 + key.similarity * 0.35)}:blend=${formatSeconds(key.smoothness * 0.5)}`,
+  ];
+  // FFmpeg despill supports green/blue screens; red keys rely on chromakey
+  // alpha only (documented limitation).
+  if (key.spill > 0 && (rgb.g >= rgb.r || rgb.b >= rgb.r)) {
+    const type = rgb.b > rgb.g ? 'blue' : 'green';
+    ops.push(`despill=type=${type}:mix=${formatSeconds(key.spill)}:expand=${formatSeconds(key.smoothness * 0.35)}`);
+  }
+  return ops;
+}
+
+function maskAlphaExpression(seg: VideoSegment | AdjustmentSegment, width: number): string | null {
+  const mask = normalizeClipMask(seg.mask);
+  if (!mask.enabled) return null;
+  const cx = formatSigned(mask.xPct / 100);
+  const cy = formatSigned(mask.yPct / 100);
+  const hw = `max(1,W*${formatSigned(mask.widthPct / 200)})`;
+  const hh = `max(1,H*${formatSigned(mask.heightPct / 200)})`;
+  const dx = `abs(X+0.5-W*${cx})`;
+  const dy = `abs(Y+0.5-H*${cy})`;
+  const distance = mask.shape === 'rectangle'
+    ? `(hypot(max(${dx}-(${hw}),0),max(${dy}-(${hh}),0))+min(max(${dx}-(${hw}),${dy}-(${hh})),0))`
+    : `((sqrt(pow(${dx}/(${hw}),2)+pow(${dy}/(${hh}),2))-1)*min(${hw},${hh}))`;
+  const featherPx = Math.max(0, (mask.featherPct / 100) * width);
+  const alpha = featherPx <= 0.01
+    ? `if(lte(${distance},0),1,0)`
+    : `clip(0.5-(${distance})/${formatSeconds(featherPx)},0,1)`;
+  return mask.invert ? `(1-(${alpha}))` : alpha;
+}
+
+function joinFilterChain(chain: string, ops: string): string {
+  return chain.endsWith(']') ? `${chain}${ops}` : `${chain},${ops}`;
+}
+
+/** Append chroma-key + mask alpha processing to a labelled chain. */
+function appendAlphaCompositing(
+  filters: string[],
+  stageChain: string,
+  seg: VideoSegment | AdjustmentSegment,
+  width: number,
+  labelPrefix: string,
+): string {
+  const chroma = chromaKeyOps(seg);
+  const maskExpr = maskAlphaExpression(seg, width);
+  if (chroma.length === 0 && !maskExpr) return stageChain;
+  let chain = stageChain;
+  if (chroma.length > 0) {
+    filters.push(`${joinFilterChain(chain, chroma.join(','))}[${labelPrefix}key]`);
+    chain = `[${labelPrefix}key]`;
+  }
+  if (maskExpr) {
+    filters.push(
+      `${joinFilterChain(chain, 'format=rgba,split')}[${labelPrefix}rgb][${labelPrefix}alpha];` +
+      `[${labelPrefix}alpha]alphaextract,geq=lum='255*(${maskExpr})'[${labelPrefix}mask];` +
+      `[${labelPrefix}rgb][${labelPrefix}mask]alphamerge[${labelPrefix}masked]`,
+    );
+    chain = `[${labelPrefix}masked]`;
+  }
+  return chain;
+}
+
+const FFMPEG_BLEND_MODE: Record<string, string> = {
+  multiply: 'multiply',
+  screen: 'screen',
+  overlay: 'overlay',
+  darken: 'darken',
+  lighten: 'lighten',
+  'color-dodge': 'dodge',
+  'color-burn': 'burn',
+  'hard-light': 'hardlight',
+  'soft-light': 'softlight',
+  difference: 'difference',
+  exclusion: 'exclusion',
+};
+
+/**
+ * Composite a full-frame layer over the current base. Blend modes first
+ * blend RGB, then restore the layer alpha so chroma/mask transparency and
+ * letterbox areas do not paint black over the base.
+ */
+function compositeLayer(
+  filters: string[],
+  baseLabel: string,
+  layerLabel: string,
+  blendModeInput: string | undefined,
+  overlayPos: string,
+  startStr: string,
+  endStr: string,
+  outLabel: string,
+): void {
+  const mode = normalizeBlendMode(blendModeInput);
+  const ffmpegMode = FFMPEG_BLEND_MODE[mode];
+  if (!ffmpegMode) {
+    filters.push(
+      `[${baseLabel}][${layerLabel}]overlay=${overlayPos}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
+    );
+    return;
+  }
+  const p = outLabel.replace(/[^a-zA-Z0-9]/g, '');
+  filters.push(
+    `[${baseLabel}]split[${p}basekeep][${p}baseblend];` +
+    `[${layerLabel}]format=rgba,split[${p}layerrgb][${p}layeralpha];` +
+    `[${p}layerrgb]format=gbrp[${p}top];` +
+    `[${p}baseblend]format=gbrp[${p}bottom];` +
+    `[${p}top][${p}bottom]blend=all_mode=${ffmpegMode},format=rgba[${p}blended];` +
+    `[${p}layeralpha]alphaextract[${p}alpha];` +
+    `[${p}blended][${p}alpha]alphamerge[${p}layer];` +
+    `[${p}basekeep][${p}layer]overlay=${overlayPos}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
+  );
+}
+
 /** Build pure FFmpeg arguments and input file mappings from an ExportPlan. */
 export function buildFFmpegCommand(
   plan: ExportPlan,
@@ -375,6 +494,17 @@ export function buildFFmpegCommand(
   let nextStreamIdx = 1;
   let currentVideoLabel = '0:v';
   const videoEntries: VideoInputEntry[] = [];
+  const compositeItems: Array<{
+    order: number;
+    kind: 'video' | 'adjustment';
+    label?: string;
+    overlayPos?: string;
+    startStr: string;
+    endStr: string;
+    blendMode?: string;
+    adjustment?: AdjustmentSegment;
+    index: number;
+  }> = [];
 
   for (let i = 0; i < plan.videoSegments.length; i += 1) {
     const seg = plan.videoSegments[i];
@@ -500,11 +630,10 @@ export function buildFFmpegCommand(
     }
     if (glow > 0) {
       filters.push(`${stageChain}[gbase${i}]`);
-      const glowChain = `[gbase${i}]split[gb${i}][gs${i}];[gs${i}]gblur=sigma=12[gg${i}];[gb${i}][gg${i}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
-      filters.push(`${glowChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
-    } else {
-      filters.push(`${stageChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
+      stageChain = `[gbase${i}]split[gb${i}][gs${i}];[gs${i}]gblur=sigma=12[gg${i}];[gb${i}][gg${i}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
     }
+    stageChain = appendAlphaCompositing(filters, stageChain, seg, width, `vc${i}`);
+    filters.push(`${joinFilterChain(stageChain, fadeTail || 'null')}[v${i}]`);
 
     // Slide reveals the incoming clip over the previous frame/black; it is
     // not a two-sided cross-slide (documented limitation).
@@ -516,14 +645,69 @@ export function buildFFmpegCommand(
           : transitionSec > 0 && seg.transitionIn === 'zoom'
             ? `x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'`
             : '0:0';
-    const outLabel = `vout${i}`;
-    filters.push(
-      `[${currentVideoLabel}][v${i}]overlay=${overlayPos}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
-    );
-    currentVideoLabel = outLabel;
+    compositeItems.push({
+      order: seg.order ?? i,
+      kind: 'video',
+      label: `v${i}`,
+      overlayPos,
+      startStr,
+      endStr,
+      blendMode: seg.blendMode,
+      index: i,
+    });
   }
 
-  if (plan.videoSegments.length === 0) {
+  for (let aIdx = 0; aIdx < (plan.adjustmentSegments ?? []).length; aIdx += 1) {
+    const adjustment = (plan.adjustmentSegments ?? [])[aIdx];
+    compositeItems.push({
+      order: adjustment.order,
+      kind: 'adjustment',
+      startStr: formatSeconds(adjustment.timelineStart),
+      endStr: formatSeconds(adjustment.timelineEnd),
+      blendMode: adjustment.blendMode,
+      adjustment,
+      index: aIdx,
+    });
+  }
+
+  compositeItems.sort((a, b) => a.order - b.order);
+  let compositeStep = 0;
+  for (const item of compositeItems) {
+    const outLabel = `comp${compositeStep}`;
+    if (item.kind === 'video' && item.label && item.overlayPos) {
+      compositeLayer(
+        filters, currentVideoLabel, item.label, item.blendMode,
+        item.overlayPos, item.startStr, item.endStr, outLabel,
+      );
+    } else if (item.kind === 'adjustment' && item.adjustment) {
+      const adjustment = item.adjustment;
+      const gradeOps = buildVideoEffectFilters(adjustment);
+      const glow = Math.max(0, Math.min(1, adjustment.glow ?? 0));
+      filters.push(`[${currentVideoLabel}]split[adjbase${item.index}][adjgrade${item.index}]`);
+      let gradeChain = `[adjgrade${item.index}]format=rgba${gradeOps.length ? `,${gradeOps.join(',')}` : ''}`;
+      if (glow > 0) {
+        filters.push(`${gradeChain}[adjpre${item.index}]`);
+        gradeChain = `[adjpre${item.index}]split[adjgb${item.index}][adjgs${item.index}];[adjgs${item.index}]gblur=sigma=12[adjgg${item.index}];[adjgb${item.index}][adjgg${item.index}]blend=all_mode=screen:all_opacity=${formatSigned(glow)}`;
+      }
+      gradeChain = appendAlphaCompositing(filters, gradeChain, adjustment, width, `adjc${item.index}`);
+      const opacity = adjustment.opacity;
+      if (opacity !== undefined && opacity < 1) {
+        filters.push(`${joinFilterChain(gradeChain, 'null')}[adjoppre${item.index}]`);
+        gradeChain = `[adjoppre${item.index}]format=rgba,colorchannelmixer=aa=${formatSeconds(Math.max(0, opacity))}`;
+      }
+      filters.push(`${joinFilterChain(gradeChain, 'null')}[adjlayer${item.index}]`);
+      compositeLayer(
+        filters, `adjbase${item.index}`, `adjlayer${item.index}`, item.blendMode,
+        '0:0', item.startStr, item.endStr, outLabel,
+      );
+    } else {
+      continue;
+    }
+    currentVideoLabel = outLabel;
+    compositeStep += 1;
+  }
+
+  if (compositeItems.length === 0) {
     filters.push('[0:v]null[vout]');
     currentVideoLabel = 'vout';
   }

@@ -14,6 +14,8 @@ import type { TransitionKind } from '../../engine/types.ts';
 import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
 import { useEditorStore, type ClipEffectsPatch } from '../../store/editorStore.ts';
 import { EffectControls } from './EffectControls.tsx';
+import { CompositingPanel } from '../effects/CompositingPanel.tsx';
+import type { Clip } from '../../engine/types.ts';
 
 interface EffectSliderProps {
   id: string;
@@ -216,11 +218,12 @@ function EffectsSection({ clip }: EffectsSectionProps) {
 
 interface ClipPropertiesFormProps {
   clip: ClipWithDefaults & ClipWithEffectDefaults & { speed: number };
+  rawClip: Clip;
   isImage: boolean;
   isVisual: boolean;
 }
 
-function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps) {
+function ClipPropertiesForm({ clip, rawClip, isImage, isVisual }: ClipPropertiesFormProps) {
   const setClipVolume = useEditorStore((s) => s.setClipVolume);
   const setClipFades = useEditorStore((s) => s.setClipFades);
   const setClipSpeed = useEditorStore((s) => s.setClipSpeed);
@@ -403,6 +406,7 @@ function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps
         isImage={isImage}
       />
       {isVisual && <EffectsSection clip={clip} />}
+      {isVisual && <CompositingPanel key={JSON.stringify([rawClip.chromaKey, rawClip.mask, rawClip.blendMode])} clip={rawClip} />}
     </div>
   );
 }
@@ -658,7 +662,7 @@ export function PropertiesPanel() {
   }
 
   const track = tracks.find((t) => t.id === selectedClip.trackId);
-  const isText = track?.kind === 'text' || selectedClip.mediaId === '';
+  const isText = track?.kind === 'text';
 
   if (isText) {
     const textDefaults = withTextDefaults(selectedClip);
@@ -673,7 +677,7 @@ export function PropertiesPanel() {
   };
   const asset = media[selectedClip.mediaId];
   const isImage = asset?.kind === 'image';
-  const isVisual = asset?.kind === 'video' || asset?.kind === 'image';
+  const isVisual = asset?.kind === 'video' || asset?.kind === 'image' || Boolean(selectedClip.adjustment || selectedClip.nested);
   const formKey = [
     selectedClip.id,
     clipWithDefaults.speed,
@@ -694,6 +698,7 @@ export function PropertiesPanel() {
     <ClipPropertiesForm
       key={formKey}
       clip={clipWithDefaults}
+      rawClip={selectedClip}
       isImage={isImage}
       isVisual={isVisual}
     />
