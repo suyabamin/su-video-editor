@@ -397,7 +397,7 @@ function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps
       </div>
 
       <EffectControls
-        key={`${clip.id}:${JSON.stringify(clip.keyframes ?? {})}:${JSON.stringify(clip.crop ?? {})}`}
+        key={clip.id}
         clip={clip}
         isVisual={isVisual}
         isImage={isImage}
@@ -677,7 +677,6 @@ export function PropertiesPanel() {
   const formKey = [
     selectedClip.id,
     clipWithDefaults.speed,
-    clipWithDefaults.volume,
     clipWithDefaults.fadeInSec,
     clipWithDefaults.fadeOutSec,
     clipWithDefaults.brightness,

@@ -135,3 +135,14 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Workspace presets: Editing / Color / Audio (session-only, reload resets)
 - [x] Focus-visible indicators, desktop buttons ≥32px, mobile ≥44px
 - [x] Verified: 192/192 tests, typecheck/lint/build, headless Chromium resize/preset/export smoke, overflow 0 at 390/768/1920
+
+## Phase 2 — Timeline Thumbnail/Waveform/Marker/Trim (2026-12-24)
+- [x] Thumbnail strip, audio waveform, markers (M/Shift+M), track solo, hide/solo in preview+export, ripple/roll/slip/slide trim modes, Q/W ripple trim
+- [x] Verified: 205/205 tests, headless Chromium thumbnail/waveform/marker render, 720p export 6.000s decode OK
+
+## Phase 3 — Keyframe Engine + Crop/Pan-Zoom (2026-12-24)
+- [x] Keyframes: position X/Y, scale, rotation, opacity, volume; linear + ease-in/out/in-out; add/remove at playhead (◆), prev/next navigation, keyframe chips, undo/redo
+- [x] Effect Controls panel with sliders, crop L/R/T/B, Pan & Zoom presets (zoom in/out, pan left/right)
+- [x] Preview interpolation (canvas) and export parity (FFmpeg per-frame scale/rotate/overlay/alpha/volume expressions from same keyframe math)
+- [x] Verified headless Chromium (synthetic media): scale 100→160%, positionX 0→25%, opacity 100→50%, volume 100→10% keyframed via UI; 720p export H.264+AAC 6.000s full decode; exported frames show growing/shifting/fading subject; volume mean -21.7 dB (first 1s) → -35.9 dB (last 1s); overflow 0, console errors 0, storage empty
+- [ ] Manual: real-device touch keyframe editing, live Vercel verification
