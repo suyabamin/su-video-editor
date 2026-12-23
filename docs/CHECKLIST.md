@@ -155,3 +155,13 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] 720p export H.264+AAC 4.000s full decode OK; exported frame avg RGB 137/87/158 vs source 126/54/125 (brighter, blue>red from LUT swap; preview is a close CPU approximation, not bit-identical)
 - [x] Fixed inverted FFmpeg eq gamma exposure mapping found during parity measurement (gamma>1 brightens) and color slider keyboard focus loss
 - [ ] Manual: real-media grading, real-device touch, live Vercel verification
+
+## Phase 5 — Audio Mixer / EQ / Reverb / Ducking (2026-12-24)
+- [x] Audio Mixer panel (Audio tab + Audio workspace): per-track fader/pan/mute/solo, live analyser meters, ducking role (Voice/Music), master fader
+- [x] Parametric 5-band EQ (frequency/gain/Q/enabled), reverb mix/room, compressor threshold/ratio per track; clip enhancement effects now audible in preview
+- [x] Preview multi-track Web Audio graph: embedded video + Audio 1 + Audio 2 simultaneously, Biquad EQ, DynamicsCompressor, generated-IR convolver reverb, StereoPanner, master limiter, analyser-driven ducking gain
+- [x] Export parity chain: FFmpeg lowshelf/equalizer/highshelf, acompressor, aecho room approximation, pan, fader dB, sidechaincompress ducking (voice bus -> music), loudnorm normalize, alimiter master ceiling
+- [x] Verified headless Chromium (synthetic voice 880 Hz 2-4s + music 220 Hz + silent video): mixer fader -6 dB/pan L50/EQ +6 dB/reverb/compressor set via UI; preview master meter live, music duck readout -4 dB near voice end; overflow 0 desktop/mobile/tablet; console errors 0; storage empty; external requests 0; crossOriginIsolated=true
+- [x] 720p exports with and without ducking: H.264 1280x720@30 + AAC stereo, exactly 6.000s, full decode OK; music 220 Hz band mean -42.4 dB before, -48.2 dB during voice with ducking (vs -42.2 dB without), -42.4 dB after; pan L50 channel RMS -40.4 dB left vs -45.8 dB right
+- [x] Verified: typecheck, lint, 233/233 tests, production build, git diff --check
+- [ ] Manual: real voice/music listening test, real-device touch, live Vercel verification; preview reverb/normalize are close approximations, not sample-identical to export
