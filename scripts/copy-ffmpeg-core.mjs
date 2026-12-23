@@ -29,14 +29,13 @@ for (const fileName of files) {
 
 console.log(`Copied ${files.join(', ')} to ${path.relative(rootDir, targetDir)}`);
 
-// Font rules: must not copy any font from node_modules.
-// Fail if public/fonts/font.ttf is missing. Warn (not fail) if LICENSE.txt is missing.
+// Fonts live in public/fonts/ (gitignored, supplied locally). They are
+// optional at build time: the app falls back to system fonts for preview
+// and text export warns if a font file cannot be loaded. Warn, never fail
+// the build/dev server over a missing optional font.
 const fontTtfPath = path.join(rootDir, 'public', 'fonts', 'font.ttf');
 if (!fs.existsSync(fontTtfPath)) {
-  console.error(`Missing public/fonts/font.ttf. Place Roboto-Regular.ttf there and rename it to font.ttf.`);
-  process.exit(1);
-} else {
-  console.log(`Using Roboto font from public/fonts/font.ttf.`);
+  console.warn('Warning: missing public/fonts/font.ttf (optional; system font fallback will be used).');
 }
 
 const licensePath = path.join(rootDir, 'public', 'fonts', 'LICENSE.txt');

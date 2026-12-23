@@ -106,3 +106,25 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [ ] Export 1080p of the same clip: completes or shows a clear memory message (manual check)
 - [ ] Import a 3-minute MP3: loads, plays in preview (manual check)
 - [ ] Cancel during a long export: stops, page stays responsive (manual check)
+
+## Completion pass (2026-12-24)
+
+- [x] White blank screen root cause fixed: duplicate `buildVideoEffectFilters`
+  declaration in `ffmpegCommand.ts` threw a SyntaxError that stopped the whole
+  app bundle from loading (verified in headless Chromium before/after)
+- [x] Enhancement effects wired end to end: Effects panel presets ->
+  `toggleClipEnhancement` store action -> export plan -> FFmpeg filters
+  (audio stabilizer loudnorm/dynaudnorm, rumble reducer highpass, compressor,
+  equalizer, video crop-stabilizer fallback)
+- [x] Slide and zoom transitions export in FFmpeg (slide reveals over the
+  previous frame/black; not a two-sided cross-slide)
+- [x] Muted video track keeps picture in export, embedded audio silenced
+- [x] Vercel config with COOP/COEP headers; session notice; beforeunload
+  warning; clear-session confirmation; Space does not hijack focused buttons
+- [x] Verified: typecheck, lint, 185/185 unit tests, production build
+- [x] Verified headless Chromium (synthetic media): import MP4/MP3/PNG,
+  timeline add, preview play, 720p export download (H.264+AAC, 8.000s,
+  full decode OK), storage empty, zero external requests,
+  `crossOriginIsolated === true`, no horizontal overflow at 390/768/1920 widths
+- [ ] Manual: real media, Bangla text export, VLC playback, lip-sync,
+  real-device touch, live Vercel deployment verification

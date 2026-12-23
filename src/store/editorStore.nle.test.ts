@@ -86,3 +86,22 @@ describe('editorStore NLE actions', () => {
     expect(useEditorStore.getState().playhead).toBeCloseTo(1.1, 5);
   });
 });
+
+describe('toggleClipEnhancement', () => {
+  it('adds then toggles an audio enhancement config and is undoable', () => {
+    useEditorStore.getState().toggleClipEnhancement('c1', {
+      kind: 'audio',
+      config: { type: 'stabilizer', enabled: true, targetLoudness: -16 },
+    });
+    expect(useEditorStore.getState().clips.c1.audioEffects).toEqual([
+      { type: 'stabilizer', enabled: true, targetLoudness: -16 },
+    ]);
+    useEditorStore.getState().toggleClipEnhancement('c1', {
+      kind: 'audio',
+      config: { type: 'stabilizer', enabled: true, targetLoudness: -16 },
+    });
+    expect(useEditorStore.getState().clips.c1.audioEffects?.[0].enabled).toBe(false);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().clips.c1.audioEffects?.[0].enabled).toBe(true);
+  });
+});

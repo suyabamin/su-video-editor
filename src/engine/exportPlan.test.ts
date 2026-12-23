@@ -272,8 +272,9 @@ describe('buildExportPlan', () => {
     expect('error' in result).toBe(false);
     if ('error' in result) return;
 
-    expect(result.videoSegments).toHaveLength(1);
-    expect(result.videoSegments[0].kind).toBe('image');
+    // Muting a video track silences its embedded audio but keeps the picture.
+    expect(result.videoSegments).toHaveLength(2);
+    expect(result.videoSegments.map((s) => s.kind)).toEqual(['video', 'image']);
     expect(result.audioSegments).toEqual([
       {
         mediaId: 'a1',
@@ -474,7 +475,7 @@ describe('buildExportPlan', () => {
     });
   });
 
-  it('adds preview-only warning for slide and zoom transitions and propagates color effects', () => {
+  it('exports slide and zoom transitions without preview-only warning and propagates color effects', () => {
     const tracks: Track[] = [
       {
         id: 'video-1',
@@ -509,7 +510,7 @@ describe('buildExportPlan', () => {
     expect('error' in result).toBe(false);
     if ('error' in result) return;
 
-    expect(result.warnings).toContain('Slide and zoom transitions are preview only for now.');
+    expect(result.warnings).not.toContain('Slide and zoom transitions are preview only for now.');
     expect(result.videoSegments[0]).toMatchObject({
       brightness: -0.2,
       contrast: 1.4,

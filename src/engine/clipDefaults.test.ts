@@ -122,6 +122,10 @@ describe('withEffectDefaults', () => {
       glow: 0,
       transitionIn: 'none',
       transitionInSec: 0,
+      targetLoudness: -20,
+      maxPeak: 0.5,
+      noiseReduction: 0,
+      stabilizerStrength: 0,
     });
   });
 

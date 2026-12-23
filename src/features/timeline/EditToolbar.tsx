@@ -1,12 +1,11 @@
 import { useEffect } from 'react';
+import {
+  isEditableTarget,
+  isSpaceActivatableTarget,
+} from '../../lib/keyboardShortcuts.ts';
 import { canRedo as checkCanRedo, canUndo as checkCanUndo } from '../../lib/snapshot.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
 
 export function EditToolbar() {
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
@@ -35,6 +34,10 @@ export function EditToolbar() {
       const mod = event.ctrlKey || event.metaKey;
 
       if (event.code === 'Space' || event.key === ' ') {
+        // Let Space activate a focused button/link/widget natively.
+        if (isSpaceActivatableTarget(event.target)) {
+          return;
+        }
         event.preventDefault();
         const state = useEditorStore.getState();
         state.setIsPlaying(!state.isPlaying);
@@ -103,6 +106,17 @@ export function EditToolbar() {
         if (key === 'arrowright') {
           event.preventDefault();
           useEditorStore.getState().stepPlayheadFrame(1);
+          return;
+        }
+        if (key === 'home') {
+          event.preventDefault();
+          useEditorStore.getState().setPlayhead(0);
+          return;
+        }
+        if (key === 'end') {
+          event.preventDefault();
+          const state = useEditorStore.getState();
+          state.setPlayhead(state.timelineDuration);
         }
       }
     };

@@ -1,5 +1,5 @@
 import { EXPORT_FPS, type AudioSegment, type ExportPlan, type VideoSegment } from './exportPlan.ts';
-import type { MediaId } from './types.ts';
+import type { AudioEffectConfig, MediaId, VideoEffectConfig } from './types.ts';
 
 export interface FFmpegInputFile {
   name: string;
@@ -88,40 +88,54 @@ function getSafeSpeed(rawSpeed: number | undefined): number {
   return Math.min(2, Math.max(0.5, rawSpeed));
 }
 
-function buildAudioEffectFilters(aseg: AudioSegment, effectConfigs: AudioEffectConfig[]): string[] {
+function buildAudioEffectFilters(effectConfigs: AudioEffectConfig[]): string[] {
   const ops: string[] = [];
   for (const config of effectConfigs) {
     if (!config.enabled) continue;
     switch (config.type) {
       case 'stabilizer':
         // Use loudnorm for volume leveling and dynaudnorm for dynamic consistency
-        if (config.targetLoudness !== undefined) {
-          ops.push(`loudnorm=I=${config.targetLoudness}:TP=-1.5:P=${config.maxPeak ?? -1}`);
+        if (config.targetLoudness !== undefined && Number.isFinite(config.targetLoudness)) {
+          const target = Math.min(-5, Math.max(-70, config.targetLoudness));
+          ops.push(`loudnorm=I=${formatSigned(target)}:TP=-1.5`);
         }
         // dynaudnorm for dynamic range compression
         ops.push('dynaudnorm');
         break;
-      case 'noise-remover':
+      case 'noise-remover': {
         // Use highpass to reduce low-frequency rumble and highpass for hiss
         // Also use atempo and volume adjustment
-        if (config.noiseThreshold !== undefined) {
-          ops.push(`highpass=f=${config.noiseThreshold}`);
-        }
-        if (config.reductionAmount !== undefined) {
-          // Scale the reduction: normalize to atrim+volume chain
-          ops.push(`volume=${config.reductionAmount / 100}`);
-        }
+        // Honest limitation: this is a highpass rumble filter only; there is
+        // no noise-profile capture, so it cannot remove broadband noise.
+        const cutoff =
+          config.noiseThreshold !== undefined && Number.isFinite(config.noiseThreshold)
+            ? Math.min(1000, Math.max(20, config.noiseThreshold))
+            : 80;
+        ops.push(`highpass=f=${formatSeconds(cutoff)}`);
         break;
-      case 'compressor':
+      }
+      case 'compressor': {
         // Use acompressor for peak control
-        ops.push(`acompressor=threshold=${config.maxPeak ?? 0.5}:ratio=4:attack=0.1:release=0.3`);
+        const threshold =
+          config.maxPeak !== undefined && Number.isFinite(config.maxPeak)
+            ? Math.min(1, Math.max(0.01, config.maxPeak))
+            : 0.5;
+        ops.push(
+          `acompressor=threshold=${formatSeconds(threshold)}:ratio=4:attack=20:release=250`,
+        );
         break;
+      }
       case 'equalizer':
         // Simple parametric EQ - adjust bass and treble
         if (config.strength !== undefined) {
           const gain = config.strength;
-          ops.push(`equalizer=f=100:gain=${gain * 6}:q=1`);
-          ops.push(`equalizer=f=4000:gain=${gain * 3}:q=1.5`);
+          const safeGain = Math.min(1, Math.max(-1, gain));
+          ops.push(
+            `equalizer=frequency=100:width_type=q:width=1:gain=${formatSigned(safeGain * 6)}`,
+          );
+          ops.push(
+            `equalizer=frequency=4000:width_type=q:width=1.5:gain=${formatSigned(safeGain * 3)}`,
+          );
         }
         break;
     }
@@ -129,32 +143,41 @@ function buildAudioEffectFilters(aseg: AudioSegment, effectConfigs: AudioEffectC
   return ops;
 }
 
-function buildVideoEffectFilters(seg: VideoSegment, effectConfigs: VideoEffectConfig[]): string[] {
+function buildVideoEnhancementFilters(effectConfigs: VideoEffectConfig[]): string[] {
   const ops: string[] = [];
   for (const config of effectConfigs) {
     if (!config.enabled) continue;
     switch (config.type) {
-      case 'stabilizer':
+      case 'stabilizer': {
         // Use vidstab filters if available, otherwise fallback
-        if (config.strength !== undefined) {
-          // vidstabdetect and vidstabtransform - will be applied in exportWorker
-          // For now, we'll add a basic crop/zoom fallback
-          ops.push(`crop=width=iw*(1-${config.cropZoom ?? 0}):height=ih*(1-${config.cropZoom ?? 0}):x=0:y=0`);
+        // Honest limitation: true stabilization needs vidstabdetect/
+        // vidstabtransform (two-pass, not in the bundled FFmpeg core).
+        // This is only a center crop/zoom fallback that hides edge shake.
+        const cropZoom =
+          config.cropZoom !== undefined && Number.isFinite(config.cropZoom)
+            ? Math.min(0.5, Math.max(0, config.cropZoom))
+            : 0.1;
+        if (cropZoom > 0) {
+          const keep = formatSeconds(1 - cropZoom);
+          ops.push(
+            `crop=w='trunc(iw*${keep}/2)*2':h='trunc(ih*${keep}/2)*2':x='(iw-ow)/2':y='(ih-oh)/2'`,
+          );
         }
         break;
+      }
       case 'brightness':
         if (config.strength !== undefined) {
-          ops.push(`eq=brightness=${config.strength}:contrast=1:saturation=1`);
+          ops.push(`eq=brightness=${formatSigned(Math.min(2, Math.max(-2, config.strength)))}:contrast=1:saturation=1`);
         }
         break;
       case 'contrast':
         if (config.strength !== undefined) {
-          ops.push(`eq=contrast=${config.strength}:brightness=0:saturation=1`);
+          ops.push(`eq=contrast=${formatSigned(Math.min(2, Math.max(-2, config.strength)))}:brightness=0:saturation=1`);
         }
         break;
       case 'saturation':
         if (config.strength !== undefined) {
-          ops.push(`eq=saturation=${config.strength}:brightness=0:contrast=1`);
+          ops.push(`eq=saturation=${formatSigned(Math.min(2, Math.max(-2, config.strength)))}:brightness=0:contrast=1`);
         }
         break;
     }
@@ -260,15 +283,30 @@ export function buildFFmpegCommand(
         : `setpts=PTS-STARTPTS+${startStr}/TB`;
 
     const transformOps = buildVideoTransformFilters(seg);
-    const effectOps = buildVideoEffectFilters(seg, seg.videoEffects ?? []);
+    const effectOps = [
+      ...buildVideoEffectFilters(seg),
+      ...buildVideoEnhancementFilters(seg.videoEffects ?? []),
+    ];
     const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
     const glow = Math.max(0, Math.min(1, seg.glow ?? 0));
-    const fadeTransSec =
-      seg.transitionIn === 'fade' ? Math.max(0, Math.min(seg.transitionInSec ?? 0, segDur)) : 0;
-    const fadeTail =
-      fadeTransSec > 0
-        ? `format=rgba,fade=t=in:st=${startStr}:d=${formatSeconds(fadeTransSec)}:alpha=1`
+    const rawTransitionSec = Math.max(0, Math.min(seg.transitionInSec ?? 0, segDur));
+    // Floor at 10ms: formatSeconds rounds to 3 decimals, so a sub-ms
+    // transition would format as 0 and divide by zero in slide/zoom exprs.
+    const transitionSec =
+      rawTransitionSec > 0 ? Math.min(segDur, Math.max(0.01, rawTransitionSec)) : 0;
+    const transitionDurStr = formatSeconds(transitionSec);
+    const alphaTail =
+      transitionSec > 0 && (seg.transitionIn === 'fade' || seg.transitionIn === 'zoom')
+        ? `format=rgba,fade=t=in:st=${startStr}:d=${transitionDurStr}:alpha=1`
         : '';
+    const zoomScale =
+      transitionSec > 0 && seg.transitionIn === 'zoom'
+        ? `if(lt(t,${formatSeconds(seg.timelineStart + transitionSec)}),0.8+0.2*(t-${startStr})/${transitionDurStr},1)`
+        : '';
+    const zoomTail = zoomScale
+      ? `scale=w='trunc(iw*(${zoomScale})/2)*2':h='trunc(ih*(${zoomScale})/2)*2':eval=frame`
+      : '';
+    const fadeTail = [alphaTail, zoomTail].filter(Boolean).join(',');
 
     const videoTail = [
       setptsExpr,
@@ -298,9 +336,17 @@ export function buildFFmpegCommand(
       filters.push(`${sourceChain}${fadeTail ? `,${fadeTail}` : ''}[v${i}]`);
     }
 
+    // Slide reveals the incoming clip over the previous frame/black; it is
+    // not a two-sided cross-slide (documented limitation).
+    const overlayPos =
+      transitionSec > 0 && seg.transitionIn === 'slide'
+        ? `x='max(0,main_w*(1-(t-${startStr})/${transitionDurStr}))':y=0`
+        : transitionSec > 0 && seg.transitionIn === 'zoom'
+          ? `x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'`
+          : '0:0';
     const outLabel = `vout${i}`;
     filters.push(
-      `[${currentVideoLabel}][v${i}]overlay=0:0:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
+      `[${currentVideoLabel}][v${i}]overlay=${overlayPos}:enable='between(t,${startStr},${endStr})'[${outLabel}]`,
     );
     currentVideoLabel = outLabel;
   }
@@ -395,7 +441,7 @@ export function buildFFmpegCommand(
     const sourceDur = segDur * audioSpeed;
     const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
     const audioOps = buildAudioTransformFilters(aseg, segDur).join(',');
-    const effectOps = buildAudioEffectFilters(aseg, seg.audioEffects ?? []).join(',');
+    const effectOps = buildAudioEffectFilters(aseg.audioEffects ?? []).join(',');
     const label = `a${audioLabels.length}`;
     filters.push(
       `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps}${effectOps ? ',' + effectOps : ''},adelay=${delayMs}|${delayMs}[${label}]`,

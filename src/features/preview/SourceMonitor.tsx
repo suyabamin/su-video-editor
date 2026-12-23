@@ -23,9 +23,14 @@ export function SourceMonitor() {
   const [sourceTime, setSourceTime] = useState(0);
   const [sourcePlaying, setSourcePlaying] = useState(false);
 
-  useEffect(() => {
+  const [prevAssetId, setPrevAssetId] = useState<string | undefined>(asset?.id);
+  if (asset?.id !== prevAssetId) {
+    setPrevAssetId(asset?.id);
     setSourceTime(0);
     setSourcePlaying(false);
+  }
+
+  useEffect(() => {
     const el = mediaRef.current;
     if (el && typeof el.pause === 'function') {
       el.pause();

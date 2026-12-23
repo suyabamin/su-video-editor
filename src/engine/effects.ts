@@ -1,5 +1,5 @@
 import { withEffectDefaults } from './clipDefaults.ts';
-import type { Clip, AudioSegment, AudioEffectConfig, TransitionKind } from './types.ts';
+import type { Clip, TransitionKind } from './types.ts';
 
 export interface ColorMatrix {
   brightness: number;
@@ -81,48 +81,6 @@ export function transitionProgress(localTime: number, transitionSec: number): nu
     return 0;
   }
   return Math.min(1, Math.max(0, localTime / transitionSec));
-}
-
-/** Build FFmpeg audio effect filters for audio stabilizer, noise remover, compressor, and equalizer. */
-export function buildAudioEffectFilters(_aseg: AudioSegment, effectConfigs: AudioEffectConfig[]): string[] {
-  const ops: string[] = [];
-  for (const config of effectConfigs) {
-    if (!config.enabled) continue;
-    switch (config.type) {
-      case 'stabilizer':
-        // Use loudnorm for volume leveling and dynaudnorm for dynamic consistency
-        if (config.targetLoudness !== undefined) {
-          ops.push(`loudnorm=I=${config.targetLoudness}:TP=-1.5:P=${config.maxPeak ?? -1}`);
-        }
-        // dynaudnorm for dynamic range compression
-        ops.push('dynaudnorm');
-        break;
-      case 'noise-remover':
-        // Use highpass to reduce low-frequency rumble and highpass for hiss
-        // Also use atempo and volume adjustment
-        if (config.noiseThreshold !== undefined) {
-          ops.push(`highpass=f=${config.noiseThreshold}`);
-        }
-        if (config.reductionAmount !== undefined) {
-          // Scale the reduction: normalize to atrim+volume chain
-          ops.push(`volume=${config.reductionAmount / 100}`);
-        }
-        break;
-      case 'compressor':
-        // Use acompressor for peak control
-        ops.push(`acompressor=threshold=${config.maxPeak ?? 0.5}:ratio=4:attack=0.1:release=0.3}`);
-        break;
-      case 'equalizer':
-        // Simple parametric EQ - adjust bass and treble
-        if (config.strength !== undefined) {
-          const gain = config.strength;
-          ops.push(`equalizer=f=100:gain=${gain * 6}:q=1`);
-          ops.push(`equalizer=f=4000:gain=${gain * 3}:q=1.5`);
-        }
-        break;
-    }
-  }
-  return ops;
 }
 
 /** Compute canvas translation, scale, and alpha for a transition kind at progress 0..1. */
