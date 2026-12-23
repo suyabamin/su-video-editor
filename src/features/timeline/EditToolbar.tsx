@@ -12,6 +12,8 @@ export function EditToolbar() {
   const history = useEditorStore((s) => s.history);
   const snapEnabled = useEditorStore((s) => s.snapEnabled);
   const addTextClip = useEditorStore((s) => s.addTextClip);
+  const addAdjustmentClip = useEditorStore((s) => s.addAdjustmentClip);
+  const createNestedSequence = useEditorStore((s) => s.createNestedSequence);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
   const duplicateSelectedClip = useEditorStore((s) => s.duplicateSelectedClip);
   const deleteSelectedClip = useEditorStore((s) => s.deleteSelectedClip);
@@ -161,6 +163,12 @@ export function EditToolbar() {
       </button>
       <button type="button" className="cf-btn" aria-label="Add text" onClick={() => addTextClip()}>
         Add text
+      </button>
+      <button type="button" className="cf-btn" aria-label="Add adjustment layer" title="Add adjustment layer at playhead" onClick={() => addAdjustmentClip()}>
+        Adjustment
+      </button>
+      <button type="button" className="cf-btn" aria-label="Create nested sequence" title="Snapshot current timeline as a nested sequence clip" onClick={createNestedSequence}>
+        Nest
       </button>
       <button
         type="button"

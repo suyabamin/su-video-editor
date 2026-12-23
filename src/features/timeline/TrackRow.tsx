@@ -33,6 +33,7 @@ function shortTrackBadge(track: Track): string {
   const num = track.name.match(/\d+$/)?.[0] ?? '1';
   if (track.kind === 'video') return `V${num}`;
   if (track.kind === 'audio') return `A${num}`;
+  if (track.kind === 'adjustment') return 'ADJ';
   return `T${num}`;
 }
 
@@ -187,6 +188,8 @@ export function TrackRow({ track }: TrackRowProps) {
       ? 'cf-track-badge cf-track-badge-audio'
       : track.kind === 'text'
         ? 'cf-track-badge cf-track-badge-text'
+        : track.kind === 'adjustment'
+          ? 'cf-track-badge cf-track-badge-adjustment'
         : 'cf-track-badge';
 
   return (
@@ -210,14 +213,14 @@ export function TrackRow({ track }: TrackRowProps) {
         {track.clipIds.map((clipId) => {
           const clip = clips[clipId];
           if (!clip) return null;
-          const isTextClip = track.kind === 'text' || clip.mediaId === '';
+          const isTextClip = track.kind === 'text';
           const asset = clip.mediaId ? media[clip.mediaId] : undefined;
-          const label = isTextClip ? withTextDefaults(clip).text : (asset?.name ?? clip.mediaId);
+          const label = isTextClip ? withTextDefaults(clip).text : clip.adjustment ? 'Adjustment Layer' : clip.nested ? clip.nested.name : (asset?.name ?? clip.mediaId);
           const kindClass = isTextClip
             ? 'cf-clip-text'
             : asset?.kind === 'audio'
               ? 'cf-clip-audio'
-              : asset?.kind === 'image'
+              : clip.adjustment ? 'cf-clip-adjustment' : clip.nested ? 'cf-clip-nested' : asset?.kind === 'image'
                 ? 'cf-clip-image'
                 : 'cf-clip-video';
           const isSelected = selectedClipId === clip.id;

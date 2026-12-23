@@ -304,7 +304,7 @@ export function ColorPanel() {
   const clip = selectedClipId ? clips[selectedClipId] : undefined;
   const track = clip ? tracks.find((t) => t.id === clip.trackId) : undefined;
   const asset = clip?.mediaId ? media[clip.mediaId] : undefined;
-  if (!clip || track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) {
+  if (!clip || ((track?.kind !== 'video' && track?.kind !== 'adjustment' && !clip.adjustment) || (!clip.adjustment && track?.kind !== 'adjustment' && (!asset || (asset.kind !== 'video' && asset.kind !== 'image'))))) {
     return <p className="cf-muted">Select a video or image clip to grade its color.</p>;
   }
 

@@ -170,7 +170,7 @@ export function AudioTrackPlayer() {
   const graphRef = useRef<Graph | null>(null);
   const activeMediaByTrack = useRef(new Map<string, string>());
 
-  const audioTracks = tracks.filter((track) => track.kind !== 'text');
+  const audioTracks = tracks.filter((track) => track.kind === 'video' || track.kind === 'audio');
   const sources = resolveAudioSources({ tracks, clips, media }, playhead);
   const sourceByTrack = new Map(sources.map((source) => [source.trackId, source]));
 

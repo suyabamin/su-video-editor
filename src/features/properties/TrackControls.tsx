@@ -25,7 +25,7 @@ export function TrackControls({ track }: TrackControlsProps) {
           V
         </button>
       )}
-      <button
+      {track.kind !== 'adjustment' && (<button
         type="button"
         className={`cf-track-btn${track.muted ? ' cf-btn-active' : ''}`}
         aria-label={`Mute ${track.name}`}
@@ -34,8 +34,8 @@ export function TrackControls({ track }: TrackControlsProps) {
         onClick={() => setTrackMuted(track.id, !track.muted)}
       >
         M
-      </button>
-      {track.kind !== 'text' && (
+      </button>)}
+      {track.kind !== 'text' && track.kind !== 'adjustment' && (
         <button
           type="button"
           className={`cf-track-btn${track.solo ? ' cf-btn-active' : ''}`}

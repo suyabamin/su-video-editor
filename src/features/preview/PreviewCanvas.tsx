@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { withClipDefaults, withSpeedDefault, withTextDefaults } from '../../engine/clipDefaults.ts';
-import { clipEnd, clipTimelineDuration, timelineEnd } from '../../engine/clipOps.ts';
-import { frameEffectsFor } from '../../engine/effects.ts';
+import { withClipDefaults, withTextDefaults } from '../../engine/clipDefaults.ts';
+import { frameEffectsFor, type FrameEffects } from '../../engine/effects.ts';
 import { fontById } from '../../engine/fonts.ts';
 import { motionAt } from '../../engine/keyframes.ts';
-import { effectiveVolume } from '../../engine/playbackGain.ts';
-import { resolvePreviewSource } from '../../engine/previewMapping.ts';
-import { renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
+import { resolvePreviewLayers, type PreviewLayer } from '../../engine/previewMapping.ts';
+import { renderAdjustmentLayer, renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
 import { drawTextLayer } from '../../engine/textLayer.ts';
 import { activeTextClips, textBox, textOpacity } from '../../engine/textOverlay.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
@@ -16,26 +14,12 @@ import { useTimelineClock } from './useTimelineClock.ts';
 
 const CANVAS_WIDTH = 640;
 const CANVAS_HEIGHT = 360;
-const SYNC_THRESHOLD_SEC = 0.05;
+const SYNC_THRESHOLD_SEC = 0.08;
 
-function seekMediaElement(el: HTMLMediaElement | null, targetTime: number): void {
-  if (!el) return;
-  if (Math.abs(el.currentTime - targetTime) > SYNC_THRESHOLD_SEC) {
-    el.currentTime = targetTime;
+function seekElement(el: HTMLMediaElement, time: number): void {
+  if (Math.abs(el.currentTime - time) > SYNC_THRESHOLD_SEC) {
+    try { el.currentTime = time; } catch { /* metadata pending */ }
   }
-}
-
-function applyMediaGain(el: HTMLMediaElement | null, gain: number): void {
-  if (!el) return;
-  // HTMLMediaElement.volume supports [0, 1]; preview clamps gains > 100% to 1 (export allows up to 200%).
-  const clamped = Number.isFinite(gain) ? Math.min(1, Math.max(0, gain)) : 1;
-  el.volume = clamped;
-  el.muted = clamped === 0;
-}
-
-function applyMediaPlaybackRate(el: HTMLMediaElement | null, rate: number): void {
-  if (!el) return;
-  el.playbackRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
 }
 
 function drawTextOverlays(
@@ -46,8 +30,7 @@ function drawTextOverlays(
   width: number,
   height: number,
 ): void {
-  const activeTexts = activeTextClips(clips, tracks, playhead);
-  for (const clip of activeTexts) {
+  for (const clip of activeTextClips(clips, tracks, playhead)) {
     const alpha = textOpacity(clip, playhead);
     if (alpha <= 0) continue;
     const defaults = withTextDefaults(clip);
@@ -56,30 +39,52 @@ function drawTextOverlays(
     const box = textBox(clip, width, height);
     ctx.save();
     ctx.globalAlpha = alpha;
-    drawTextLayer(ctx, {
-      text: defaults.text,
-      family,
-      fontPx: box.fontPx,
-      color: defaults.color,
-      x: box.x,
-      y: box.y,
-    });
+    drawTextLayer(ctx, { text: defaults.text, family, fontPx: box.fontPx, color: defaults.color, x: box.x, y: box.y });
     ctx.restore();
   }
 }
 
-function drawCenteredCanvasText(canvas: HTMLCanvasElement | null, text: string): void {
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '16px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+function effectiveClip(layer: PreviewLayer): Clip {
+  return { ...layer.clip, startOnTimeline: layer.timelineStart };
+}
+
+function layerEffects(layer: PreviewLayer, playhead: number): FrameEffects {
+  const state = useEditorStore.getState();
+  const clip = effectiveClip(layer);
+  const effects = frameEffectsFor(clip, playhead, CANVAS_WIDTH, CANVAS_HEIGHT, {
+    lut: clip.colorGrade?.lutId ? state.luts[clip.colorGrade.lutId] : undefined,
+    bypassColor: state.colorBypass,
+  });
+  const parent = layer.parentClip;
+  if (parent) {
+    if (!effects.chromaKey?.enabled && parent.chromaKey?.enabled) effects.chromaKey = parent.chromaKey;
+    if (!effects.mask?.enabled && parent.mask?.enabled) effects.mask = parent.mask;
+    if ((!effects.blendMode || effects.blendMode === 'normal') && parent.blendMode) {
+      effects.blendMode = parent.blendMode;
+    }
+  }
+  return effects;
+}
+
+function layerTransform(layer: PreviewLayer, playhead: number): FrameTransform {
+  const clip = effectiveClip(layer);
+  const defaults = withClipDefaults(clip);
+  const motion = motionAt(clip, Math.max(0, playhead - layer.timelineStart));
+  const parent = layer.parentClip;
+  const parentMotion = parent
+    ? motionAt(parent, Math.max(0, playhead - parent.startOnTimeline))
+    : null;
+  return {
+    rotation: defaults.rotation,
+    flipH: defaults.flipH,
+    flipV: defaults.flipV,
+    offsetXPct: motion.positionX + (parentMotion?.positionX ?? 0),
+    offsetYPct: motion.positionY + (parentMotion?.positionY ?? 0),
+    scale: motion.scale * (parentMotion?.scale ?? 1),
+    rotationDeg: motion.rotation + (parentMotion?.rotation ?? 0),
+    opacity: motion.opacity * (parentMotion?.opacity ?? 1),
+    crop: clip.crop,
+  };
 }
 
 export function PreviewCanvas() {
@@ -89,320 +94,141 @@ export function PreviewCanvas() {
   const clips = useEditorStore((s) => s.clips);
   const playhead = useEditorStore((s) => s.playhead);
   const isPlaying = useEditorStore((s) => s.isPlaying);
-  const luts = useEditorStore((s) => s.luts);
-  const colorBypass = useEditorStore((s) => s.colorBypass);
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
 
   const hasClips = Object.keys(clips).length > 0;
-  const previewSource = hasClips ? resolvePreviewSource({ tracks, clips, media }, playhead) : null;
-  const activeClip = previewSource ? clips[previewSource.clipId] : undefined;
-  const asset = hasClips
-    ? previewSource
-      ? media[previewSource.mediaId]
-      : undefined
-    : selectedMediaId
-      ? media[selectedMediaId]
-      : undefined;
-  const visualKind = previewSource ? previewSource.kind : asset?.kind;
-  const targetSourceTime = previewSource ? previewSource.sourceTime : playhead;
+  const layers = hasClips ? resolvePreviewLayers({ tracks, clips, media }, playhead) : [];
+  const singleAsset = !hasClips && selectedMediaId ? media[selectedMediaId] : undefined;
+  const singleId = singleAsset?.id;
+  const singleKind = singleAsset?.kind;
+  const singleName = singleAsset?.name;
 
-  // Clock ownership: video element drives playhead when a video clip or single video is active;
-  // useTimelineClock drives playhead for audio-only timelines, image clips, or gaps.
-  const isVideoDrivingClock = visualKind === 'video' && asset !== undefined;
-  useTimelineClock(isVideoDrivingClock);
+  // Timeline clock drives multi-layer compositing; each video element is
+  // synced to its own source time. Single-media preview keeps element time.
+  useTimelineClock(!hasClips && singleKind === 'video');
 
   const [fontTick, setFontTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
+  const elementRefs = useRef(new Map<string, HTMLVideoElement | HTMLImageElement>());
+  const singleVideoRef = useRef<HTMLVideoElement>(null);
+  const singleImageRef = useRef<HTMLImageElement>(null);
+  const singleAudioRef = useRef<HTMLAudioElement>(null);
 
-  // Ensure fonts for active text clips are loaded before drawing; redraw when loading finishes.
   useEffect(() => {
-    const activeTexts = activeTextClips(clips, tracks, playhead);
     let cancelled = false;
-    for (const clip of activeTexts) {
+    for (const clip of activeTextClips(clips, tracks, playhead)) {
       const entry = fontById(withTextDefaults(clip).fontId);
       if (isFontLoaded(entry.id)) continue;
-      void loadFont(entry)
-        .then(() => {
-          if (!cancelled) {
-            setFontTick((n) => n + 1);
-          }
-        })
-        .catch(() => {});
+      void loadFont(entry).then(() => { if (!cancelled) setFontTick((n) => n + 1); }).catch(() => {});
     }
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [clips, tracks, playhead]);
 
-  // Draw black placeholder (with any active text overlays) when no video/image is at playhead, or for audio.
+  // Sync layer video elements.
   useEffect(() => {
-    if (hasClips && !previewSource) {
+    for (const layer of layers) {
+      if (layer.kind !== 'video') continue;
+      const el = elementRefs.current.get(layer.key);
+      if (!(el instanceof HTMLVideoElement)) continue;
+      el.muted = true; // AudioTrackPlayer owns timeline audio.
+      el.playbackRate = layer.speed;
+      if (Math.abs(el.currentTime - layer.sourceTime) > SYNC_THRESHOLD_SEC) {
+        try { el.currentTime = layer.sourceTime; } catch { /* metadata pending */ }
+      }
+      if (isPlaying) void el.play().catch(() => {});
+      else el.pause();
+    }
+    // layers identity changes each render; key/source fields are the sync inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layers.map((l) => `${l.key}:${l.sourceTime.toFixed(2)}:${l.speed}`).join('|'), isPlaying]);
+
+  // Compositing render loop.
+  useEffect(() => {
+    let rafId = 0;
+    let active = true;
+    const draw = () => {
+      if (!active) return;
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
-      const activeTexts = activeTextClips(clips, tracks, playhead);
-      if (ctx && activeTexts.length > 0) {
+      if (ctx) {
+        const state = useEditorStore.getState();
         ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
         ctx.fillStyle = '#000000';
         ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-        drawTextOverlays(ctx, clips, tracks, playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
-        return;
-      }
-      drawCenteredCanvasText(canvas, 'No clip at playhead');
-      return;
-    }
-    if (asset?.kind === 'audio') {
-      drawCenteredCanvasText(canvasRef.current, `Audio: ${asset.name}`);
-    }
-  }, [
-    hasClips,
-    previewSource,
-    clips,
-    tracks,
-    playhead,
-    fontTick,
-    asset?.id,
-    asset?.kind,
-    asset?.name,
-  ]);
 
-  // Draw image frame when an image asset or image clip is active, loaded, or transformed.
-  useEffect(() => {
-    if (visualKind !== 'image' || !asset) return;
-    const img = imageRef.current;
-    const canvas = canvasRef.current;
-    if (!img || !canvas) return;
-
-    const defaults = activeClip ? withClipDefaults(activeClip) : null;
-    const motion = activeClip
-      ? motionAt(activeClip, Math.max(0, playhead - activeClip.startOnTimeline))
-      : null;
-    const transform: FrameTransform | undefined = defaults
-      ? {
-          rotation: defaults.rotation,
-          flipH: defaults.flipH,
-          flipV: defaults.flipV,
-          offsetXPct: motion?.positionX,
-          offsetYPct: motion?.positionY,
-          scale: motion?.scale,
-          rotationDeg: motion?.rotation,
-          opacity: motion?.opacity,
-          crop: activeClip?.crop,
-        }
-      : undefined;
-
-    const draw = () => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx || !img.complete || img.naturalWidth === 0) return;
-      const state = useEditorStore.getState();
-      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
-      const effects = liveClip
-        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT, { lut: liveClip.colorGrade?.lutId ? state.luts[liveClip.colorGrade.lutId] : undefined, bypassColor: state.colorBypass })
-        : undefined;
-      renderFrame(ctx, img, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
-      drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
-    };
-
-    draw();
-    img.addEventListener('load', draw);
-    return () => {
-      img.removeEventListener('load', draw);
-    };
-  }, [
-    visualKind,
-    asset,
-    activeClip,
-    activeClip?.rotation,
-    activeClip?.flipH,
-    activeClip?.flipV,
-    previewSource?.clipId,
-    clips,
-    tracks,
-    playhead,
-    fontTick,
-    hasClips,
-    luts,
-    colorBypass,
-  ]);
-
-  // Video render loop and playback/playhead/volume synchronization.
-  useEffect(() => {
-    if (asset?.kind !== 'video') return;
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-
-    let rafId = 0;
-    let active = true;
-
-    const drawCurrentVideoFrame = () => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx || video.readyState < 2) return;
-      const state = useEditorStore.getState();
-      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
-      const defaults = liveClip ? withClipDefaults(liveClip) : null;
-      const motion = liveClip
-        ? motionAt(liveClip, Math.max(0, state.playhead - liveClip.startOnTimeline))
-        : null;
-      const transform: FrameTransform | undefined = defaults
-        ? {
-            rotation: defaults.rotation,
-            flipH: defaults.flipH,
-            flipV: defaults.flipV,
-            offsetXPct: motion?.positionX,
-            offsetYPct: motion?.positionY,
-            scale: motion?.scale,
-            rotationDeg: motion?.rotation,
-            opacity: motion?.opacity,
-            crop: liveClip?.crop,
+        if (Object.keys(state.clips).length > 0) {
+          const liveLayers = resolvePreviewLayers(state, state.playhead);
+          if (liveLayers.length === 0 && activeTextClips(state.clips, state.tracks, state.playhead).length === 0) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '16px system-ui, -apple-system, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('No clip at playhead', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
           }
-        : undefined;
-      const effects = liveClip
-        ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT, { lut: liveClip.colorGrade?.lutId ? state.luts[liveClip.colorGrade.lutId] : undefined, bypassColor: state.colorBypass })
-        : undefined;
-      renderFrame(ctx, video, CANVAS_WIDTH, CANVAS_HEIGHT, transform, effects);
-      drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
-    };
-
-    const updateVideoGainAndRate = () => {
-      const state = useEditorStore.getState();
-      const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
-      if (!liveClip) {
-        applyMediaGain(video, 1);
-        applyMediaPlaybackRate(video, 1);
-        return;
-      }
-      applyMediaPlaybackRate(video, withSpeedDefault(liveClip).speed);
-      const liveTrack = state.tracks.find((t) => t.id === liveClip.trackId);
-      if (!liveTrack) {
-        applyMediaGain(video, 1);
-        return;
-      }
-      const localTime = Math.max(0, state.playhead - liveClip.startOnTimeline);
-      const gain = effectiveVolume(liveClip, liveTrack, localTime, clipTimelineDuration(liveClip));
-      applyMediaGain(video, gain);
-    };
-
-    const tick = () => {
-      if (!active) return;
-      updateVideoGainAndRate();
-      drawCurrentVideoFrame();
-      if (!video.paused && !video.ended) {
-        const state = useEditorStore.getState();
-        const currentClip = activeClip ? state.clips[activeClip.id] : undefined;
-        if (currentClip) {
-          const speed = withSpeedDefault(currentClip).speed;
-          const nextPlayhead =
-            currentClip.startOnTimeline + (video.currentTime - currentClip.inPoint) / speed;
-          const endOfClip = clipEnd(currentClip);
-          const maxTimeline = timelineEnd(Object.values(state.clips));
-          if (video.currentTime >= currentClip.outPoint || nextPlayhead >= endOfClip) {
-            if (typeof video.pause === 'function') {
-              video.pause();
+          for (const layer of liveLayers) {
+            const effects = layerEffects(layer, state.playhead);
+            if (layer.kind === 'adjustment') {
+              renderAdjustmentLayer(ctx, CANVAS_WIDTH, CANVAS_HEIGHT, effects);
+              continue;
             }
-            if (endOfClip >= maxTimeline) {
-              setPlayhead(endOfClip);
-              setIsPlaying(false);
-            } else {
-              setPlayhead(endOfClip);
-            }
-          } else if (Math.abs(nextPlayhead - state.playhead) > SYNC_THRESHOLD_SEC) {
-            setPlayhead(nextPlayhead);
+            const el = elementRefs.current.get(layer.key);
+            if (!el) continue;
+            if (el instanceof HTMLVideoElement && el.readyState < 2) continue;
+            if (el instanceof HTMLImageElement && (!el.complete || el.naturalWidth === 0)) continue;
+            renderFrame(
+              ctx, el, CANVAS_WIDTH, CANVAS_HEIGHT,
+              layerTransform(layer, state.playhead), effects, { clear: false },
+            );
           }
-        } else if (Math.abs(video.currentTime - state.playhead) > SYNC_THRESHOLD_SEC) {
-          setPlayhead(video.currentTime);
+          drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
+        } else if (singleKind === 'video' && singleVideoRef.current && singleVideoRef.current.readyState >= 2) {
+          renderFrame(ctx, singleVideoRef.current, CANVAS_WIDTH, CANVAS_HEIGHT);
+        } else if (singleKind === 'image' && singleImageRef.current?.complete && singleImageRef.current) {
+          renderFrame(ctx, singleImageRef.current, CANVAS_WIDTH, CANVAS_HEIGHT);
+        } else if (singleKind === 'audio') {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '16px system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`Audio: ${singleName ?? ''}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
         }
       }
-      rafId = requestAnimationFrame(tick);
+      rafId = requestAnimationFrame(draw);
     };
+    rafId = requestAnimationFrame(draw);
+    return () => { active = false; cancelAnimationFrame(rafId); };
+  }, [singleId, singleKind, singleName, fontTick]);
 
-    const handleLoadedOrSeeked = () => {
-      updateVideoGainAndRate();
-      drawCurrentVideoFrame();
-    };
-    const handleEnded = () => {
-      setIsPlaying(false);
-    };
-
-    video.addEventListener('loadeddata', handleLoadedOrSeeked);
-    video.addEventListener('seeked', handleLoadedOrSeeked);
-    video.addEventListener('ended', handleEnded);
-    rafId = requestAnimationFrame(tick);
-
-    return () => {
-      active = false;
-      cancelAnimationFrame(rafId);
-      video.removeEventListener('loadeddata', handleLoadedOrSeeked);
-      video.removeEventListener('seeked', handleLoadedOrSeeked);
-      video.removeEventListener('ended', handleEnded);
-      applyMediaPlaybackRate(video, 1);
-      if (typeof video.pause === 'function') {
-        video.pause();
-      }
-    };
-  }, [asset?.id, asset?.kind, asset?.url, activeClip, setIsPlaying, setPlayhead]);
-
-  // Sync play/pause state to active video or single-media audio element.
+  // Single-media playback sync.
   useEffect(() => {
-    const el =
-      asset?.kind === 'video'
-        ? videoRef.current
-        : !hasClips && asset?.kind === 'audio'
-          ? audioRef.current
-          : null;
+    const el: HTMLMediaElement | null = singleKind === 'video' ? singleVideoRef.current
+      : singleKind === 'audio' ? singleAudioRef.current : null;
     if (!el) return;
+    seekElement(el, playhead);
+    if (isPlaying) void el.play().catch(() => {});
+    else el.pause();
+  }, [singleId, singleKind, playhead, isPlaying]);
 
-    if (isPlaying) {
-      if (typeof el.play === 'function') {
-        void Promise.resolve(el.play()).catch(() => {});
-      }
-    } else if (typeof el.pause === 'function') {
-      el.pause();
-    }
-  }, [hasClips, asset?.id, asset?.kind, isPlaying]);
-
-  // Sync user playhead seeks to active video or single-media audio element.
   useEffect(() => {
-    if (asset?.kind === 'video') {
-      seekMediaElement(videoRef.current, targetSourceTime);
-    } else if (!hasClips && asset?.kind === 'audio') {
-      seekMediaElement(audioRef.current, targetSourceTime);
-    }
-  }, [hasClips, asset?.id, asset?.kind, targetSourceTime]);
-
-  // Keep store playhead updated during audio playback in single-media mode.
-  useEffect(() => {
-    if (hasClips || asset?.kind !== 'audio') return;
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const handleTimeUpdate = () => {
-      const currentStorePlayhead = useEditorStore.getState().playhead;
-      if (Math.abs(audio.currentTime - currentStorePlayhead) > SYNC_THRESHOLD_SEC) {
-        setPlayhead(audio.currentTime);
+    if (hasClips || !singleId || singleKind === 'image') return;
+    const el: HTMLMediaElement | null = singleKind === 'video' ? singleVideoRef.current : singleAudioRef.current;
+    if (!el) return;
+    const onTime = () => {
+      if (Math.abs(el.currentTime - useEditorStore.getState().playhead) > SYNC_THRESHOLD_SEC) {
+        setPlayhead(el.currentTime);
       }
     };
-    const handleEnded = () => {
-      setIsPlaying(false);
-    };
-
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('ended', handleEnded);
+    const onEnded = () => setIsPlaying(false);
+    el.addEventListener('timeupdate', onTime);
+    el.addEventListener('ended', onEnded);
     return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('ended', handleEnded);
-      if (typeof audio.pause === 'function') {
-        audio.pause();
-      }
+      el.removeEventListener('timeupdate', onTime);
+      el.removeEventListener('ended', onEnded);
     };
-  }, [hasClips, asset?.id, asset?.kind, setIsPlaying, setPlayhead]);
+  }, [hasClips, singleId, singleKind, setPlayhead, setIsPlaying]);
 
-  if (!hasClips && !asset) {
-    return <p className="cf-muted">Select media to preview</p>;
-  }
+  if (!hasClips && !singleAsset) return <p className="cf-muted">Select media to preview</p>;
 
   return (
     <div className="cf-preview-stage">
@@ -414,22 +240,28 @@ export function PreviewCanvas() {
         width={CANVAS_WIDTH}
         height={CANVAS_HEIGHT}
       />
-      {asset?.kind === 'video' && (
-        <video
-          ref={videoRef}
-          key={asset.id}
-          src={asset.url}
-          preload="auto"
-          muted={hasClips}
-          playsInline
-          hidden
-        />
+      {layers.map((layer) => {
+        if (!layer.mediaId) return null;
+        const asset = media[layer.mediaId];
+        if (!asset) return null;
+        const setRef = (el: HTMLVideoElement | HTMLImageElement | null) => {
+          if (el) elementRefs.current.set(layer.key, el);
+          else elementRefs.current.delete(layer.key);
+        };
+        return layer.kind === 'video' ? (
+          <video key={layer.key} ref={setRef} src={asset.url} preload="auto" muted playsInline hidden />
+        ) : (
+          <img key={layer.key} ref={setRef} src={asset.url} alt={asset.name} hidden />
+        );
+      })}
+      {singleAsset?.kind === 'video' && (
+        <video ref={singleVideoRef} key={singleAsset.id} src={singleAsset.url} preload="auto" playsInline hidden />
       )}
-      {asset?.kind === 'image' && (
-        <img ref={imageRef} key={asset.id} src={asset.url} alt={asset.name} hidden />
+      {singleAsset?.kind === 'image' && (
+        <img ref={singleImageRef} key={singleAsset.id} src={singleAsset.url} alt={singleAsset.name} hidden />
       )}
-      {!hasClips && asset?.kind === 'audio' && (
-        <audio ref={audioRef} key={asset.id} className="cf-audio-player" src={asset.url} controls />
+      {singleAsset?.kind === 'audio' && (
+        <audio ref={singleAudioRef} key={singleAsset.id} className="cf-audio-player" src={singleAsset.url} controls />
       )}
     </div>
   );

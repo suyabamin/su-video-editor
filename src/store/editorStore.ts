@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { withEffectDefaults, withTextDefaults } from '../engine/clipDefaults.ts';
 import { clampEffects } from '../engine/effects.ts';
 import { applyColorPreset, normalizeColorGrade } from '../engine/colorGrade.ts';
+import { normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from '../engine/compositing.ts';
 import {
   cloneMasterAudio,
   cloneTrackAudioMix,
@@ -34,7 +35,10 @@ import {
 } from '../engine/clipOps.ts';
 import type {
   AudioEffectConfig,
+  BlendMode,
+  ChromaKey,
   Clip,
+  ClipMask,
   ClipId,
   LeftPanelTab,
   MediaAsset,
@@ -129,6 +133,7 @@ function createDefaultTracks(): Track[] {
   return [
     { id: 'video-1', kind: 'video', name: 'Video 1', clipIds: [], muted: false, locked: false },
     { id: 'video-2', kind: 'video', name: 'Video 2', clipIds: [], muted: false, locked: false },
+    { id: 'adjustment-1', kind: 'adjustment', name: 'Adjustment 1', clipIds: [], muted: false, locked: false },
     { id: 'audio-1', kind: 'audio', name: 'Audio 1', clipIds: [], muted: false, locked: false },
     { id: 'audio-2', kind: 'audio', name: 'Audio 2', clipIds: [], muted: false, locked: false },
     { id: 'text-1', kind: 'text', name: 'Text 1', clipIds: [], muted: false, locked: false },
@@ -158,6 +163,26 @@ function cloneSnapshot(
               green: clip.colorGrade.curves.green.map((pt) => ({ ...pt })),
               blue: clip.colorGrade.curves.blue.map((pt) => ({ ...pt })),
             },
+          }
+        : undefined,
+      chromaKey: clip.chromaKey ? { ...clip.chromaKey } : undefined,
+      mask: clip.mask ? { ...clip.mask } : undefined,
+      nested: clip.nested
+        ? {
+            ...clip.nested,
+            tracks: clip.nested.tracks.map((track) => ({ ...track, clipIds: [...track.clipIds] })),
+            clips: Object.fromEntries(
+              Object.entries(clip.nested.clips).map(([nestedId, nestedClip]) => [
+                nestedId,
+                {
+                  ...nestedClip,
+                  chromaKey: nestedClip.chromaKey ? { ...nestedClip.chromaKey } : undefined,
+                  mask: nestedClip.mask ? { ...nestedClip.mask } : undefined,
+                  transform: nestedClip.transform ? { ...nestedClip.transform } : undefined,
+                  crop: nestedClip.crop ? { ...nestedClip.crop } : undefined,
+                },
+              ]),
+            ),
           }
         : undefined,
       keyframes: clip.keyframes
@@ -374,6 +399,13 @@ export interface EditorState {
   applyTrimTool: (id: ClipId, edge: 'left' | 'right' | 'body', value: number) => void;
   rippleTrimSelectedToPlayhead: (edge: 'left' | 'right') => void;
   addTextClip: (startOnTimeline?: number) => void;
+  addAdjustmentClip: (startOnTimeline?: number) => void;
+  createNestedSequence: () => void;
+  setClipCompositing: (
+    id: ClipId,
+    patch: { chromaKey?: Partial<ChromaKey>; mask?: Partial<ClipMask>; blendMode?: BlendMode },
+  ) => void;
+  resetClipCompositing: (id: ClipId) => void;
   setClipSpeed: (id: ClipId, speed: number) => void;
   setTextProps: (id: ClipId, patch: TextClipPatch) => void;
   setTextFont: (id: ClipId, fontId: string) => void;
@@ -1581,6 +1613,154 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+
+  addAdjustmentClip: (startOnTimeline?: number) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.kind === 'adjustment');
+    if (!track) return;
+    if (track.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    let candidate: Clip = {
+      id: crypto.randomUUID(),
+      mediaId: '',
+      trackId: track.id,
+      startOnTimeline: Math.max(0, startOnTimeline ?? state.playhead),
+      inPoint: 0,
+      outPoint: 5,
+      adjustment: true,
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+    };
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, candidate);
+    while (overlap) {
+      candidate = moveClip(candidate, clipEnd(overlap));
+      overlap = findOverlap(allClips, candidate);
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    const nextClips = { ...state.clips, [candidate.id]: candidate };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === track.id ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, candidate.id], nextClips) } : t,
+    );
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: candidate.id,
+      lastAddedClipId: null,
+      history: nextHistory,
+      timelineDuration: computeTimelineDuration(nextClips, state.media, state.selectedMediaId),
+      editMessages: ['Adjustment layer added. Use Color and Compositing controls to grade clips below it.'],
+    });
+  },
+
+  createNestedSequence: () => {
+    const state = get();
+    const sourceClips = Object.values(state.clips).filter((clip) => !clip.nested);
+    if (sourceClips.length === 0) {
+      set({ editMessages: ['Add clips before creating a nested sequence.'] });
+      return;
+    }
+    const track = state.tracks.find((t) => t.id === 'video-2') ?? state.tracks.find((t) => t.kind === 'video');
+    if (!track || track.locked) {
+      set({ editMessages: ['Video 2 is locked or unavailable for the nested sequence.'] });
+      return;
+    }
+    const duration = Math.max(0.1, timelineEnd(sourceClips));
+    const snapshot = cloneSnapshot(state.tracks, state.clips, state.audioMaster);
+    // Snapshot only non-nested source clips to avoid recursive self-reference.
+    const nestedClips: Record<ClipId, Clip> = {};
+    for (const clip of Object.values(snapshot.clips)) {
+      if (!clip.nested) nestedClips[clip.id] = clip;
+    }
+    const nestedTracks = snapshot.tracks.map((t) => ({
+      ...t,
+      clipIds: t.clipIds.filter((id) => nestedClips[id]),
+    }));
+    let candidate: Clip = {
+      id: crypto.randomUUID(),
+      mediaId: '',
+      trackId: track.id,
+      startOnTimeline: Math.max(0, state.playhead),
+      inPoint: 0,
+      outPoint: duration,
+      nested: {
+        name: `Nested Sequence ${Object.values(state.clips).filter((c) => c.nested).length + 1}`,
+        duration,
+        tracks: nestedTracks,
+        clips: nestedClips,
+      },
+    };
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, candidate);
+    while (overlap) {
+      candidate = moveClip(candidate, clipEnd(overlap));
+      overlap = findOverlap(allClips, candidate);
+    }
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    const nextClips = { ...state.clips, [candidate.id]: candidate };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === track.id ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, candidate.id], nextClips) } : t,
+    );
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: candidate.id,
+      lastAddedClipId: null,
+      history: nextHistory,
+      timelineDuration: computeTimelineDuration(nextClips, state.media, state.selectedMediaId),
+      editMessages: ['Nested sequence created from the current timeline snapshot. Original clips remain in place.'],
+    });
+  },
+
+  setClipCompositing: (id, patch) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+    const updated: Clip = {
+      ...clip,
+      chromaKey: patch.chromaKey
+        ? normalizeChromaKey({ ...normalizeChromaKey(clip.chromaKey), ...patch.chromaKey })
+        : clip.chromaKey,
+      mask: patch.mask
+        ? normalizeClipMask({ ...normalizeClipMask(clip.mask), ...patch.mask })
+        : clip.mask,
+      blendMode: patch.blendMode ? normalizeBlendMode(patch.blendMode) : clip.blendMode,
+    };
+    if (JSON.stringify(updated) === JSON.stringify(clip)) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  resetClipCompositing: (id) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const updated = { ...clip };
+    delete updated.chromaKey;
+    delete updated.mask;
+    delete updated.blendMode;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({
+      clips: { ...state.clips, [id]: updated },
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
   setClipSpeed: (id: ClipId, speed: number) => {
     const state = get();
     const clip = state.clips[id];
@@ -1879,7 +2059,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
     const asset = clip.mediaId ? state.media[clip.mediaId] : undefined;
-    if (track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) return;
+    if (track?.kind === 'adjustment' || clip.adjustment) {
+      // Adjustment clips grade everything below them; no media required.
+    } else if (track?.kind !== 'video' || !asset || (asset.kind !== 'video' && asset.kind !== 'image')) return;
     const current = normalizeColorGrade(clip.colorGrade);
     const merged: ColorGrade = normalizeColorGrade({
       ...current,
