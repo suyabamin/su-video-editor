@@ -3,6 +3,7 @@ import { withClipDefaults, withSpeedDefault, withTextDefaults } from '../../engi
 import { clipEnd, clipTimelineDuration, timelineEnd } from '../../engine/clipOps.ts';
 import { frameEffectsFor } from '../../engine/effects.ts';
 import { fontById } from '../../engine/fonts.ts';
+import { motionAt } from '../../engine/keyframes.ts';
 import { effectiveVolume } from '../../engine/playbackGain.ts';
 import { resolvePreviewSource } from '../../engine/previewMapping.ts';
 import { renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
@@ -174,8 +175,21 @@ export function PreviewCanvas() {
     if (!img || !canvas) return;
 
     const defaults = activeClip ? withClipDefaults(activeClip) : null;
+    const motion = activeClip
+      ? motionAt(activeClip, Math.max(0, playhead - activeClip.startOnTimeline))
+      : null;
     const transform: FrameTransform | undefined = defaults
-      ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
+      ? {
+          rotation: defaults.rotation,
+          flipH: defaults.flipH,
+          flipV: defaults.flipV,
+          offsetXPct: motion?.positionX,
+          offsetYPct: motion?.positionY,
+          scale: motion?.scale,
+          rotationDeg: motion?.rotation,
+          opacity: motion?.opacity,
+          crop: activeClip?.crop,
+        }
       : undefined;
 
     const draw = () => {
@@ -226,8 +240,21 @@ export function PreviewCanvas() {
       const state = useEditorStore.getState();
       const liveClip = activeClip ? state.clips[activeClip.id] : undefined;
       const defaults = liveClip ? withClipDefaults(liveClip) : null;
+      const motion = liveClip
+        ? motionAt(liveClip, Math.max(0, state.playhead - liveClip.startOnTimeline))
+        : null;
       const transform: FrameTransform | undefined = defaults
-        ? { rotation: defaults.rotation, flipH: defaults.flipH, flipV: defaults.flipV }
+        ? {
+            rotation: defaults.rotation,
+            flipH: defaults.flipH,
+            flipV: defaults.flipV,
+            offsetXPct: motion?.positionX,
+            offsetYPct: motion?.positionY,
+            scale: motion?.scale,
+            rotationDeg: motion?.rotation,
+            opacity: motion?.opacity,
+            crop: liveClip?.crop,
+          }
         : undefined;
       const effects = liveClip
         ? frameEffectsFor(liveClip, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT)

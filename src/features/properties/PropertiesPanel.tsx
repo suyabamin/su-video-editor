@@ -13,6 +13,7 @@ import { FONTS, fontById } from '../../engine/fonts.ts';
 import type { TransitionKind } from '../../engine/types.ts';
 import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
 import { useEditorStore, type ClipEffectsPatch } from '../../store/editorStore.ts';
+import { EffectControls } from './EffectControls.tsx';
 
 interface EffectSliderProps {
   id: string;
@@ -395,6 +396,12 @@ function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps
         </div>
       </div>
 
+      <EffectControls
+        key={`${clip.id}:${JSON.stringify(clip.keyframes ?? {})}:${JSON.stringify(clip.crop ?? {})}`}
+        clip={clip}
+        isVisual={isVisual}
+        isImage={isImage}
+      />
       {isVisual && <EffectsSection clip={clip} />}
     </div>
   );
