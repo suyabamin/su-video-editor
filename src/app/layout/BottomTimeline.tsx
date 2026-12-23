@@ -1,19 +1,24 @@
 ﻿import { useEffect, useRef } from 'react';
 import { clipTimelineDuration } from '../../engine/clipOps.ts';
 import { secondsToPixels } from '../../engine/timeline.ts';
+import { AudioMeter } from '../../features/timeline/AudioMeter.tsx';
 import { EditToolbar } from '../../features/timeline/EditToolbar.tsx';
 import { Playhead } from '../../features/timeline/Playhead.tsx';
 import { TimelineRuler } from '../../features/timeline/TimelineRuler.tsx';
+import { ToolStrip } from '../../features/timeline/ToolStrip.tsx';
 import { TrackList } from '../../features/timeline/TrackList.tsx';
 import { ZoomControl } from '../../features/timeline/ZoomControl.tsx';
+import { formatTimecode } from '../../lib/format.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
-const TRACK_LABEL_WIDTH_PX = 120;
+const TRACK_LABEL_WIDTH_PX = 148;
 
 export function BottomTimeline() {
   const selectedMediaId = useEditorStore((s) => s.selectedMediaId);
   const timelineDuration = useEditorStore((s) => s.timelineDuration);
+  const playhead = useEditorStore((s) => s.playhead);
   const zoom = useEditorStore((s) => s.zoom);
+  const activeTool = useEditorStore((s) => s.activeTool);
   const tracks = useEditorStore((s) => s.tracks);
   const clips = useEditorStore((s) => s.clips);
   const lastAddedClipId = useEditorStore((s) => s.lastAddedClipId);
@@ -43,41 +48,62 @@ export function BottomTimeline() {
   const hasTrackClips = tracks.some((t) => t.clipIds.length > 0);
   const showEmptyNotice = !hasTrackClips && selectedMediaId === null;
   const trackWidthPx = Math.max(0, secondsToPixels(timelineDuration, zoom));
+  const toolClass =
+    activeTool === 'razor'
+      ? ' cf-tool-razor'
+      : activeTool === 'hand'
+        ? ' cf-tool-hand'
+        : activeTool === 'zoom'
+          ? ' cf-tool-zoom'
+          : '';
 
   return (
     <section className="cf-panel cf-timeline">
-      <div className="cf-timeline-header">
-        <h2>Timeline</h2>
-        <EditToolbar />
-        <ZoomControl />
-      </div>
-      {editMessages.length > 0 && (
-        <div role="status" className="cf-msg cf-msg-warning cf-edit-messages">
-          <span>{editMessages.join(' ')}</span>
-          <button type="button" className="cf-btn" onClick={clearEditMessages}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {showEmptyNotice ? (
-        <p className="cf-muted">Select media to see the timeline</p>
-      ) : (
-        <div ref={scrollRef} className="cf-timeline-scroll">
-          <div
-            className="cf-timeline-surface"
-            style={{ width: `${trackWidthPx + TRACK_LABEL_WIDTH_PX}px`, minWidth: '100%' }}
-          >
-            <div className="cf-ruler-row">
-              <div className="cf-track-label cf-ruler-spacer" />
-              <div className="cf-ruler-lane">
-                <TimelineRuler />
-                <Playhead />
-              </div>
-            </div>
-            <TrackList />
+      <ToolStrip />
+
+      <div className="cf-timeline-main">
+        <div className="cf-timeline-header">
+          <div className="cf-timeline-title-wrap">
+            <span className="cf-seq-tab">Sequence 01</span>
+            <span className="cf-timecode">{formatTimecode(playhead)}</span>
           </div>
+          <EditToolbar />
+          <ZoomControl />
         </div>
-      )}
+
+        {editMessages.length > 0 && (
+          <div role="status" className="cf-msg cf-msg-warning cf-edit-messages">
+            <span>{editMessages.join(' ')}</span>
+            <button type="button" className="cf-btn" onClick={clearEditMessages}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {showEmptyNotice ? (
+          <div className="cf-panel-body">
+            <p className="cf-muted">Select media to see the timeline</p>
+          </div>
+        ) : (
+          <div ref={scrollRef} className={`cf-timeline-scroll${toolClass}`}>
+            <div
+              className="cf-timeline-surface"
+              style={{ width: `${trackWidthPx + TRACK_LABEL_WIDTH_PX}px`, minWidth: '100%' }}
+            >
+              <div className="cf-ruler-row">
+                <div className="cf-track-label cf-ruler-spacer" />
+                <div className="cf-ruler-lane">
+                  <TimelineRuler />
+                  <Playhead />
+                </div>
+              </div>
+              <TrackList />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <AudioMeter />
     </section>
   );
 }

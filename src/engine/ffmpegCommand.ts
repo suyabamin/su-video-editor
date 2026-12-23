@@ -88,6 +88,80 @@ function getSafeSpeed(rawSpeed: number | undefined): number {
   return Math.min(2, Math.max(0.5, rawSpeed));
 }
 
+function buildAudioEffectFilters(aseg: AudioSegment, effectConfigs: AudioEffectConfig[]): string[] {
+  const ops: string[] = [];
+  for (const config of effectConfigs) {
+    if (!config.enabled) continue;
+    switch (config.type) {
+      case 'stabilizer':
+        // Use loudnorm for volume leveling and dynaudnorm for dynamic consistency
+        if (config.targetLoudness !== undefined) {
+          ops.push(`loudnorm=I=${config.targetLoudness}:TP=-1.5:P=${config.maxPeak ?? -1}`);
+        }
+        // dynaudnorm for dynamic range compression
+        ops.push('dynaudnorm');
+        break;
+      case 'noise-remover':
+        // Use highpass to reduce low-frequency rumble and highpass for hiss
+        // Also use atempo and volume adjustment
+        if (config.noiseThreshold !== undefined) {
+          ops.push(`highpass=f=${config.noiseThreshold}`);
+        }
+        if (config.reductionAmount !== undefined) {
+          // Scale the reduction: normalize to atrim+volume chain
+          ops.push(`volume=${config.reductionAmount / 100}`);
+        }
+        break;
+      case 'compressor':
+        // Use acompressor for peak control
+        ops.push(`acompressor=threshold=${config.maxPeak ?? 0.5}:ratio=4:attack=0.1:release=0.3`);
+        break;
+      case 'equalizer':
+        // Simple parametric EQ - adjust bass and treble
+        if (config.strength !== undefined) {
+          const gain = config.strength;
+          ops.push(`equalizer=f=100:gain=${gain * 6}:q=1`);
+          ops.push(`equalizer=f=4000:gain=${gain * 3}:q=1.5`);
+        }
+        break;
+    }
+  }
+  return ops;
+}
+
+function buildVideoEffectFilters(seg: VideoSegment, effectConfigs: VideoEffectConfig[]): string[] {
+  const ops: string[] = [];
+  for (const config of effectConfigs) {
+    if (!config.enabled) continue;
+    switch (config.type) {
+      case 'stabilizer':
+        // Use vidstab filters if available, otherwise fallback
+        if (config.strength !== undefined) {
+          // vidstabdetect and vidstabtransform - will be applied in exportWorker
+          // For now, we'll add a basic crop/zoom fallback
+          ops.push(`crop=width=iw*(1-${config.cropZoom ?? 0}):height=ih*(1-${config.cropZoom ?? 0}):x=0:y=0`);
+        }
+        break;
+      case 'brightness':
+        if (config.strength !== undefined) {
+          ops.push(`eq=brightness=${config.strength}:contrast=1:saturation=1`);
+        }
+        break;
+      case 'contrast':
+        if (config.strength !== undefined) {
+          ops.push(`eq=contrast=${config.strength}:brightness=0:saturation=1`);
+        }
+        break;
+      case 'saturation':
+        if (config.strength !== undefined) {
+          ops.push(`eq=saturation=${config.strength}:brightness=0:contrast=1`);
+        }
+        break;
+    }
+  }
+  return ops;
+}
+
 function buildAudioTransformFilters(aseg: AudioSegment, segDur: number): string[] {
   const ops: string[] = [];
   const speed = getSafeSpeed(aseg.speed);
@@ -186,7 +260,7 @@ export function buildFFmpegCommand(
         : `setpts=PTS-STARTPTS+${startStr}/TB`;
 
     const transformOps = buildVideoTransformFilters(seg);
-    const effectOps = buildVideoEffectFilters(seg);
+    const effectOps = buildVideoEffectFilters(seg, seg.videoEffects ?? []);
     const scalePad = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`;
     const glow = Math.max(0, Math.min(1, seg.glow ?? 0));
     const fadeTransSec =
@@ -321,9 +395,10 @@ export function buildFFmpegCommand(
     const sourceDur = segDur * audioSpeed;
     const delayMs = Math.max(0, Math.round(aseg.timelineStart * 1000));
     const audioOps = buildAudioTransformFilters(aseg, segDur).join(',');
+    const effectOps = buildAudioEffectFilters(aseg, seg.audioEffects ?? []).join(',');
     const label = `a${audioLabels.length}`;
     filters.push(
-      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps},adelay=${delayMs}|${delayMs}[${label}]`,
+      `[${streamIdx}:a]atrim=start=${formatSeconds(aseg.sourceIn)}:duration=${formatSeconds(sourceDur)},asetpts=PTS-STARTPTS,${audioOps}${effectOps ? ',' + effectOps : ''},adelay=${delayMs}|${delayMs}[${label}]`,
     );
     audioLabels.push(`[${label}]`);
   }

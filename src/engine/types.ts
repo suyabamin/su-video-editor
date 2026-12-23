@@ -48,7 +48,27 @@ export interface Clip {
   glow?: number; // 0..1, default 0
   transitionIn?: TransitionKind; // default 'none'
   transitionInSec?: number; // 0..2, default 0
+  audioEffects?: AudioEffectConfig[];
+  videoEffects?: VideoEffectConfig[];
+  targetLoudness?: number; // LUFS for loudnorm (audio stabilizer)
+  maxPeak?: number; // 0..1 for compressor/noise reducer
+  noiseReduction?: number; // 0..1 noise reduction amount
+  stabilizerStrength?: number; // 0..1 stabilizer processing strength
 }
+
+export type AudioSegment = {
+  id: string;
+  mediaId: MediaId;
+  timelineStart: number;
+  timelineEnd: number;
+  sourceIn: number;
+  sourceOut: number;
+  kind: 'audio';
+  volume?: number;
+  speed?: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
+};
 
 export interface Track {
   id: TrackId;
@@ -57,4 +77,31 @@ export interface Track {
   clipIds: ClipId[]; // ordered by startOnTimeline
   muted: boolean;
   locked: boolean;
+  hidden?: boolean; // video/text visibility toggle (default visible)
+}
+
+export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
+export type LeftPanelTab = 'project' | 'effects';
+export type RightPanelTab = 'properties' | 'effects';
+export type MonitorMode = 'dual' | 'source' | 'program';
+
+export type AudioEffectType = 'stabilizer' | 'noise-remover' | 'compressor' | 'equalizer';
+export type VideoEffectType = 'stabilizer' | 'brightness' | 'contrast' | 'saturation';
+export type ClipEffect = AudioEffectType | VideoEffectType;
+
+export interface AudioEffectConfig {
+  type: AudioEffectType;
+  enabled: boolean;
+  targetLoudness?: number; // LUFS for loudnorm
+  maxPeak?: number; // 0..1 for compressor
+  reductionAmount?: number; // 0..100 for noise remover
+  noiseThreshold?: number; // dB threshold
+  strength?: number; // 0..1 processing strength
+}
+
+export interface VideoEffectConfig {
+  type: VideoEffectType;
+  enabled: boolean;
+  strength?: number; // 0..1 stabilization strength
+  cropZoom?: number; // 0..1 crop/zoom amount
 }

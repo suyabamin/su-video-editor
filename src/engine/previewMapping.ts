@@ -25,7 +25,9 @@ export function resolvePreviewSource(
 ): PreviewSource | null {
   const allClips = Object.values(state.clips);
   // Higher video tracks render on top: check Video 2 before Video 1.
-  const videoTracksTopFirst = state.tracks.filter((track) => track.kind === 'video').reverse();
+  const videoTracksTopFirst = state.tracks
+    .filter((track) => track.kind === 'video' && !track.hidden)
+    .reverse();
 
   for (const track of videoTracksTopFirst) {
     const clip = clipAtTime(allClips, track.clipIds, playhead);

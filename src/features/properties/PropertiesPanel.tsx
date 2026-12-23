@@ -92,9 +92,14 @@ function EffectsSection({ clip }: EffectsSectionProps) {
   };
 
   return (
-    <div className="cf-prop-group">
-      <div className="cf-prop-row">
-        <strong>Effects</strong>
+    <div className="cf-accordion">
+      <div className="cf-accordion-header">
+        <span>
+          <span className="cf-fx-badge" aria-hidden="true">
+            fx
+          </span>{' '}
+          Color &amp; Effects
+        </span>
         <button
           type="button"
           className="cf-btn"
@@ -104,6 +109,7 @@ function EffectsSection({ clip }: EffectsSectionProps) {
           Reset effects
         </button>
       </div>
+      <div className="cf-accordion-body">
       <EffectSlider
         id="cf-prop-brightness"
         label="Brightness"
@@ -202,6 +208,7 @@ function EffectsSection({ clip }: EffectsSectionProps) {
           onKeyDown={handleTransKeyDown}
         />
       </label>
+      </div>
     </div>
   );
 }
@@ -245,122 +252,146 @@ function ClipPropertiesForm({ clip, isImage, isVisual }: ClipPropertiesFormProps
 
   return (
     <div className="cf-properties">
-      <div className="cf-prop-group">
-        <label className="cf-prop-row">
-          <span>Speed</span>
-          <select
-            className="cf-track-select"
-            aria-label="Speed"
-            disabled={isImage}
-            value={String(clip.speed)}
-            onChange={(e) => setClipSpeed(clip.id, Number(e.target.value))}
-          >
-            {SPEED_PRESETS.map((preset) => (
-              <option key={preset} value={String(preset)}>
-                {preset}x
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="cf-prop-group">
-        <div className="cf-prop-row">
-          <label htmlFor="cf-prop-volume">Volume</label>
-          <span>{volumePct}%</span>
+      <div className="cf-accordion">
+        <div className="cf-accordion-header">
+          <span>
+            <span className="cf-fx-badge" aria-hidden="true">
+              fx
+            </span>{' '}
+            Motion &amp; Speed
+          </span>
         </div>
-        <input
-          id="cf-prop-volume"
-          type="range"
-          aria-label="Volume"
-          min={0}
-          max={200}
-          step={1}
-          value={volumePct}
-          disabled={isImage}
-          onChange={(e) => setVolumePct(Number(e.target.value))}
-          onPointerUp={commitVolume}
-          onKeyUp={commitVolume}
-        />
-      </div>
+        <div className="cf-accordion-body">
+          <div className="cf-prop-group">
+            <label className="cf-prop-row">
+              <span>Speed</span>
+              <select
+                className="cf-track-select"
+                aria-label="Speed"
+                disabled={isImage}
+                value={String(clip.speed)}
+                onChange={(e) => setClipSpeed(clip.id, Number(e.target.value))}
+              >
+                {SPEED_PRESETS.map((preset) => (
+                  <option key={preset} value={String(preset)}>
+                    {preset}x
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-      <div className="cf-prop-group">
-        <label className="cf-prop-row">
-          <span>Fade in (s)</span>
-          <input
-            type="number"
-            aria-label="Fade in seconds"
-            min={0}
-            step={0.1}
-            value={fadeInStr}
-            disabled={isImage}
-            onChange={(e) => setFadeInStr(e.target.value)}
-            onBlur={commitFades}
-            onKeyDown={handleFadeKeyDown}
-          />
-        </label>
-        <label className="cf-prop-row">
-          <span>Fade out (s)</span>
-          <input
-            type="number"
-            aria-label="Fade out seconds"
-            min={0}
-            step={0.1}
-            value={fadeOutStr}
-            disabled={isImage}
-            onChange={(e) => setFadeOutStr(e.target.value)}
-            onBlur={commitFades}
-            onKeyDown={handleFadeKeyDown}
-          />
-        </label>
-      </div>
+          <div className="cf-prop-group">
+            <div className="cf-prop-row">
+              <span>Rotation</span>
+              <span>{clip.rotation}°</span>
+            </div>
+            <div className="cf-prop-buttons">
+              <button
+                type="button"
+                className="cf-btn"
+                aria-label="Rotate counterclockwise"
+                onClick={() => rotateSelectedClip('ccw')}
+              >
+                Rotate Left
+              </button>
+              <button
+                type="button"
+                className="cf-btn"
+                aria-label="Rotate clockwise"
+                onClick={() => rotateSelectedClip('cw')}
+              >
+                Rotate Right
+              </button>
+            </div>
+          </div>
 
-      <div className="cf-prop-group">
-        <div className="cf-prop-row">
-          <span>Rotation</span>
-          <span>{clip.rotation}°</span>
-        </div>
-        <div className="cf-prop-buttons">
-          <button
-            type="button"
-            className="cf-btn"
-            aria-label="Rotate counterclockwise"
-            onClick={() => rotateSelectedClip('ccw')}
-          >
-            Rotate Left
-          </button>
-          <button
-            type="button"
-            className="cf-btn"
-            aria-label="Rotate clockwise"
-            onClick={() => rotateSelectedClip('cw')}
-          >
-            Rotate Right
-          </button>
+          <div className="cf-prop-group">
+            <div className="cf-prop-row">
+              <span>Flip</span>
+            </div>
+            <div className="cf-prop-buttons">
+              <button
+                type="button"
+                className={`cf-btn${clip.flipH ? ' cf-btn-active' : ''}`}
+                aria-pressed={clip.flipH}
+                onClick={() => flipSelectedClip('h')}
+              >
+                Flip H
+              </button>
+              <button
+                type="button"
+                className={`cf-btn${clip.flipV ? ' cf-btn-active' : ''}`}
+                aria-pressed={clip.flipV}
+                onClick={() => flipSelectedClip('v')}
+              >
+                Flip V
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="cf-prop-group">
-        <div className="cf-prop-row">
-          <span>Flip</span>
+      <div className="cf-accordion">
+        <div className="cf-accordion-header">
+          <span>
+            <span className="cf-fx-badge" aria-hidden="true">
+              fx
+            </span>{' '}
+            Audio Volume &amp; Fades
+          </span>
         </div>
-        <div className="cf-prop-buttons">
-          <button
-            type="button"
-            className={`cf-btn${clip.flipH ? ' cf-btn-active' : ''}`}
-            aria-pressed={clip.flipH}
-            onClick={() => flipSelectedClip('h')}
-          >
-            Flip H
-          </button>
-          <button
-            type="button"
-            className={`cf-btn${clip.flipV ? ' cf-btn-active' : ''}`}
-            aria-pressed={clip.flipV}
-            onClick={() => flipSelectedClip('v')}
-          >
-            Flip V
-          </button>
+        <div className="cf-accordion-body">
+          <div className="cf-prop-group">
+            <div className="cf-prop-row">
+              <label htmlFor="cf-prop-volume">Volume</label>
+              <span>{volumePct}%</span>
+            </div>
+            <input
+              id="cf-prop-volume"
+              type="range"
+              aria-label="Volume"
+              min={0}
+              max={200}
+              step={1}
+              value={volumePct}
+              disabled={isImage}
+              onChange={(e) => setVolumePct(Number(e.target.value))}
+              onPointerUp={commitVolume}
+              onKeyUp={commitVolume}
+            />
+          </div>
+
+          <div className="cf-prop-group">
+            <label className="cf-prop-row">
+              <span>Fade in (s)</span>
+              <input
+                type="number"
+                aria-label="Fade in seconds"
+                min={0}
+                step={0.1}
+                value={fadeInStr}
+                disabled={isImage}
+                onChange={(e) => setFadeInStr(e.target.value)}
+                onBlur={commitFades}
+                onKeyDown={handleFadeKeyDown}
+              />
+            </label>
+            <label className="cf-prop-row">
+              <span>Fade out (s)</span>
+              <input
+                type="number"
+                aria-label="Fade out seconds"
+                min={0}
+                step={0.1}
+                value={fadeOutStr}
+                disabled={isImage}
+                onChange={(e) => setFadeOutStr(e.target.value)}
+                onBlur={commitFades}
+                onKeyDown={handleFadeKeyDown}
+              />
+            </label>
+          </div>
         </div>
       </div>
 

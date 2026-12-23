@@ -34,3 +34,20 @@ export function formatDuration(sec: number): string {
   }
   return `${pad(minutes)}:${pad(seconds)}`;
 }
+
+/** Format a time in seconds as HH:MM:SS:FF (default 30 fps) for monitor timecodes. */
+export function formatTimecode(sec: number, fps = 30): string {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 30;
+  if (!Number.isFinite(sec) || sec <= 0) {
+    return '00:00:00:00';
+  }
+  const totalFrames = Math.floor(sec * safeFps + 1e-6);
+  const frames = totalFrames % safeFps;
+  const totalSeconds = Math.floor(totalFrames / safeFps);
+  const seconds = totalSeconds % 60;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  const pad = (v: number): string => String(v).padStart(2, '0');
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}:${pad(frames)}`;
+}

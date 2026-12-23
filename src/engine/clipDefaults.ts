@@ -28,6 +28,10 @@ export type ClipWithEffectDefaults = Required<
     | 'glow'
     | 'transitionIn'
     | 'transitionInSec'
+    | 'targetLoudness'
+    | 'maxPeak'
+    | 'noiseReduction'
+    | 'stabilizerStrength'
   >
 > &
   Clip;
@@ -100,5 +104,9 @@ export function withEffectDefaults(c: Clip): ClipWithEffectDefaults {
     glow: clampEffectValue(c.glow, 0, 1, 0),
     transitionIn: normalizeTransitionKind(c.transitionIn),
     transitionInSec: clampEffectValue(c.transitionInSec, 0, 2, 0),
+    targetLoudness: clampEffectValue(c.targetLoudness, -50, -10, -20),
+    maxPeak: clampEffectValue(c.maxPeak, -1, 1, 0.5),
+    noiseReduction: clampEffectValue(c.noiseReduction, 0, 1, 0),
+    stabilizerStrength: clampEffectValue(c.stabilizerStrength, 0, 1, 0),
   };
 }

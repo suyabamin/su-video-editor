@@ -1,4 +1,5 @@
 ﻿import { useState, type DragEvent } from 'react';
+import { EffectsBrowser } from '../../features/effects/EffectsBrowser.tsx';
 import { ImportButton } from '../../features/media/ImportButton.tsx';
 import { ImportMessages } from '../../features/media/ImportMessages.tsx';
 import { MediaList } from '../../features/media/MediaList.tsx';
@@ -7,6 +8,8 @@ import { useEditorStore } from '../../store/editorStore.ts';
 export function LeftPanel() {
   const [isDragging, setIsDragging] = useState(false);
   const mediaCount = useEditorStore((s) => s.mediaOrder.length);
+  const leftTab = useEditorStore((s) => s.leftTab);
+  const setLeftTab = useEditorStore((s) => s.setLeftTab);
   const importFiles = useEditorStore((s) => s.importFiles);
   const clearAll = useEditorStore((s) => s.clearAll);
 
@@ -32,29 +35,57 @@ export function LeftPanel() {
 
   return (
     <aside className="cf-panel cf-left">
-      <div className="cf-panel-header">
-        <h2>Media</h2>
-        <div className="cf-panel-controls">
-          <ImportButton />
-          {mediaCount > 0 && (
-            <button type="button" className="cf-btn" onClick={clearAll}>
-              Clear all
-            </button>
-          )}
+      <div className="cf-panel-tabs">
+        <div className="cf-tab-group" role="tablist" aria-label="Project and Effects">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={leftTab === 'project'}
+            className={`cf-tab${leftTab === 'project' ? ' cf-tab-active' : ''}`}
+            onClick={() => setLeftTab('project')}
+          >
+            Project
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={leftTab === 'effects'}
+            className={`cf-tab${leftTab === 'effects' ? ' cf-tab-active' : ''}`}
+            onClick={() => setLeftTab('effects')}
+          >
+            Effects
+          </button>
         </div>
+        {leftTab === 'project' && (
+          <div className="cf-panel-controls" style={{ gap: '4px', paddingRight: '4px' }}>
+            <ImportButton />
+            {mediaCount > 0 && (
+              <button type="button" className="cf-btn" onClick={clearAll}>
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      <div
-        className={`cf-dropzone${isDragging ? ' cf-dropzone-active' : ''}`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        Drop video, audio, or image files here
+      <div className="cf-panel-body">
+        {leftTab === 'project' ? (
+          <>
+            <div
+              className={`cf-dropzone${isDragging ? ' cf-dropzone-active' : ''}`}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+            >
+              Drop video, audio, or image files here
+            </div>
+            <ImportMessages />
+            <MediaList />
+          </>
+        ) : (
+          <EffectsBrowser />
+        )}
       </div>
-
-      <ImportMessages />
-      <MediaList />
     </aside>
   );
 }

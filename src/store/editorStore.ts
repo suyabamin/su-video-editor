@@ -21,9 +21,13 @@ import {
 import type {
   Clip,
   ClipId,
+  LeftPanelTab,
   MediaAsset,
   MediaId,
   MediaKind,
+  MonitorMode,
+  RightPanelTab,
+  TimelineTool,
   Track,
   TrackId,
   TransitionKind,
@@ -224,6 +228,17 @@ export interface EditorState {
   selectedClipId: ClipId | null;
   lastAddedClipId: ClipId | null;
   history: HistoryState<TimelineSnapshot>;
+  activeTool: TimelineTool;
+  snapEnabled: boolean;
+  leftTab: LeftPanelTab;
+  rightTab: RightPanelTab;
+  monitorMode: MonitorMode;
+  sourceIn: number | null;
+  sourceOut: number | null;
+  sequenceMarkIn: number | null;
+  sequenceMarkOut: number | null;
+  showLeftPanel: boolean;
+  showRightPanel: boolean;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
@@ -231,12 +246,30 @@ export interface EditorState {
   clearEditMessages: () => void;
   selectMedia: (id: MediaId | null) => void;
   setPlayhead: (sec: number) => void;
+  stepPlayheadFrame: (deltaFrames: number, fps?: number) => void;
   setIsPlaying: (v: boolean) => void;
   setZoom: (z: number) => void;
+  setActiveTool: (tool: TimelineTool) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setLeftTab: (tab: LeftPanelTab) => void;
+  setRightTab: (tab: RightPanelTab) => void;
+  setMonitorMode: (mode: MonitorMode) => void;
+  setShowLeftPanel: (show: boolean) => void;
+  setShowRightPanel: (show: boolean) => void;
+  resetWorkspaceLayout: () => void;
+  setSourceIn: (sec: number | null) => void;
+  setSourceOut: (sec: number | null) => void;
+  clearSourceRange: () => void;
+  setSequenceMarkIn: (sec: number | null) => void;
+  setSequenceMarkOut: (sec: number | null) => void;
+  insertSourceRange: (trackId?: TrackId) => void;
   addClipToTrack: (mediaId: MediaId, trackId: TrackId, startOnTimeline?: number) => void;
   trimClip: (id: ClipId, edge: 'left' | 'right', newValue: number) => void;
   splitClipAtPlayhead: () => void;
+  splitClipAt: (id: ClipId, timeSec: number) => void;
+  duplicateSelectedClip: () => void;
   deleteSelectedClip: () => void;
+  rippleDeleteSelectedClip: () => void;
   moveClipTo: (id: ClipId, newStart: number) => void;
   selectClip: (id: ClipId | null) => void;
   setClipVolume: (id: ClipId, v: number) => void;
@@ -245,6 +278,7 @@ export interface EditorState {
   flipSelectedClip: (axis: 'h' | 'v') => void;
   setTrackMuted: (trackId: TrackId, muted: boolean) => void;
   setTrackLocked: (trackId: TrackId, locked: boolean) => void;
+  setTrackHidden: (trackId: TrackId, hidden: boolean) => void;
   addTextClip: (startOnTimeline?: number) => void;
   setClipSpeed: (id: ClipId, speed: number) => void;
   setTextProps: (id: ClipId, patch: TextClipPatch) => void;
@@ -277,6 +311,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   selectedClipId: null,
   lastAddedClipId: null,
   history: createHistory<TimelineSnapshot>(),
+  activeTool: 'select',
+  snapEnabled: true,
+  leftTab: 'project',
+  rightTab: 'effects',
+  monitorMode: 'dual',
+  sourceIn: null,
+  sourceOut: null,
+  sequenceMarkIn: null,
+  sequenceMarkOut: null,
+  showLeftPanel: true,
+  showRightPanel: true,
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -423,6 +468,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectedClipId: null,
       lastAddedClipId: null,
       history: createHistory<TimelineSnapshot>(),
+      sourceIn: null,
+      sourceOut: null,
+      sequenceMarkIn: null,
+      sequenceMarkOut: null,
     });
   },
 
@@ -459,6 +508,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       lastAddedClipId: null,
       playhead: 0,
       isPlaying: false,
+      sourceIn: null,
+      sourceOut: null,
       timelineDuration: nextTimelineDuration,
     });
   },
@@ -469,12 +520,213 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
   },
 
+  stepPlayheadFrame: (deltaFrames: number, fps = 30) => {
+    const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+    set((state) => ({
+      isPlaying: false,
+      playhead: clamp(state.playhead + deltaFrames / safeFps, 0, state.timelineDuration),
+    }));
+  },
+
   setIsPlaying: (v: boolean) => {
     set({ isPlaying: v });
   },
 
   setZoom: (z: number) => {
     set({ zoom: clamp(z, MIN_ZOOM, MAX_ZOOM) });
+  },
+
+  setActiveTool: (tool: TimelineTool) => {
+    set({ activeTool: tool });
+  },
+
+  setSnapEnabled: (enabled: boolean) => {
+    set({ snapEnabled: enabled });
+  },
+
+  setLeftTab: (tab: LeftPanelTab) => {
+    set({ leftTab: tab, showLeftPanel: true });
+  },
+
+  setRightTab: (tab: RightPanelTab) => {
+    set({ rightTab: tab, showRightPanel: true });
+  },
+
+  setMonitorMode: (mode: MonitorMode) => {
+    set({ monitorMode: mode });
+  },
+
+  setShowLeftPanel: (show: boolean) => {
+    set({ showLeftPanel: show });
+  },
+
+  setShowRightPanel: (show: boolean) => {
+    set({ showRightPanel: show });
+  },
+
+  resetWorkspaceLayout: () => {
+    set({
+      leftTab: 'project',
+      rightTab: 'effects',
+      monitorMode: 'dual',
+      showLeftPanel: true,
+      showRightPanel: true,
+      activeTool: 'select',
+      snapEnabled: true,
+    });
+  },
+
+  setSourceIn: (sec: number | null) => {
+    const state = get();
+    if (sec === null) {
+      set({ sourceIn: null });
+      return;
+    }
+    const asset = state.selectedMediaId ? state.media[state.selectedMediaId] : undefined;
+    const maxSec = getEffectiveSourceDuration(asset);
+    const clamped = clamp(sec, 0, maxSec);
+    if (state.sourceOut !== null && clamped >= state.sourceOut) {
+      set({ sourceIn: clamped, sourceOut: null });
+      return;
+    }
+    set({ sourceIn: clamped });
+  },
+
+  setSourceOut: (sec: number | null) => {
+    const state = get();
+    if (sec === null) {
+      set({ sourceOut: null });
+      return;
+    }
+    const asset = state.selectedMediaId ? state.media[state.selectedMediaId] : undefined;
+    const maxSec = getEffectiveSourceDuration(asset);
+    const clamped = clamp(sec, 0, maxSec);
+    const minOut = (state.sourceIn ?? 0) + MIN_CLIP_SEC;
+    if (clamped < minOut) {
+      set({ editMessages: ['Source Out must be after Source In.'] });
+      return;
+    }
+    set({ sourceOut: clamped, editMessages: [] });
+  },
+
+  clearSourceRange: () => {
+    set({ sourceIn: null, sourceOut: null });
+  },
+
+  setSequenceMarkIn: (sec: number | null) => {
+    if (sec === null) {
+      set({ sequenceMarkIn: null });
+      return;
+    }
+    const state = get();
+    const clamped = clamp(sec, 0, state.timelineDuration);
+    if (state.sequenceMarkOut !== null && clamped >= state.sequenceMarkOut) {
+      set({ sequenceMarkIn: clamped, sequenceMarkOut: null });
+      return;
+    }
+    set({ sequenceMarkIn: clamped });
+  },
+
+  setSequenceMarkOut: (sec: number | null) => {
+    if (sec === null) {
+      set({ sequenceMarkOut: null });
+      return;
+    }
+    const state = get();
+    const clamped = clamp(sec, 0, state.timelineDuration);
+    if (state.sequenceMarkIn !== null && clamped <= state.sequenceMarkIn) {
+      set({ editMessages: ['Sequence Out must be after Sequence In.'] });
+      return;
+    }
+    set({ sequenceMarkOut: clamped, editMessages: [] });
+  },
+
+  insertSourceRange: (trackId?: TrackId) => {
+    const state = get();
+    const asset = state.selectedMediaId ? state.media[state.selectedMediaId] : undefined;
+    if (!asset) {
+      set({ editMessages: ['Select a media asset in the Source Monitor first.'] });
+      return;
+    }
+    const targetKind = asset.kind === 'audio' ? 'audio' : 'video';
+    const track =
+      (trackId ? state.tracks.find((t) => t.id === trackId) : undefined) ??
+      state.tracks.find((t) => t.kind === targetKind && !t.locked);
+    if (!track) {
+      set({ editMessages: [`No unlocked ${targetKind} track available.`] });
+      return;
+    }
+    if (track.locked) {
+      set({ editMessages: [`${track.name} is locked.`] });
+      return;
+    }
+
+    const defaultOut =
+      asset.kind === 'image'
+        ? DEFAULT_IMAGE_CLIP_SEC
+        : asset.durationSec > MIN_CLIP_SEC
+          ? asset.durationSec
+          : DEFAULT_IMAGE_CLIP_SEC;
+    const inPt = asset.kind === 'image' ? 0 : Math.max(0, state.sourceIn ?? 0);
+    const maxOut = asset.kind === 'image' ? DEFAULT_IMAGE_CLIP_SEC : getEffectiveSourceDuration(asset);
+    const rawOut = asset.kind === 'image' ? defaultOut : (state.sourceOut ?? defaultOut);
+    const outPt = Math.min(maxOut, Math.max(inPt + MIN_CLIP_SEC, rawOut));
+
+    let trackMaxEnd = 0;
+    for (const cid of track.clipIds) {
+      const existing = state.clips[cid];
+      if (existing) {
+        trackMaxEnd = Math.max(trackMaxEnd, clipEnd(existing));
+      }
+    }
+    const startAt = state.playhead > 0 ? state.playhead : trackMaxEnd;
+
+    let candidate: Clip = {
+      id: crypto.randomUUID(),
+      mediaId: asset.id,
+      trackId: track.id,
+      startOnTimeline: Math.max(0, startAt),
+      inPoint: inPt,
+      outPoint: outPt,
+    };
+
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, candidate);
+    let lastOverlap = overlap;
+    while (overlap) {
+      lastOverlap = overlap;
+      candidate = moveClip(candidate, clipEnd(overlap));
+      overlap = findOverlap(allClips, candidate);
+    }
+
+    const placementMessages = lastOverlap
+      ? [
+          `${asset.name} was placed after ${state.media[lastOverlap.mediaId]?.name ?? 'existing clip'} on ${track.name}.`,
+        ]
+      : [];
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [candidate.id]: candidate };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === track.id
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, candidate.id], nextClips) }
+        : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: candidate.id,
+      lastAddedClipId: candidate.id,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      editMessages: placementMessages,
+    });
   },
 
   addClipToTrack: (mediaId: MediaId, trackId: TrackId, startOnTimeline?: number) => {
@@ -654,6 +906,98 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+  splitClipAt: (id: ClipId, timeSec: number) => {
+    const state = get();
+    const clip = state.clips[id];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (track?.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    const splitResult = splitAt(clip, timeSec, crypto.randomUUID());
+    if (!splitResult) {
+      set({ editMessages: ['Click inside a clip to split it with the Razor tool.'] });
+      return;
+    }
+
+    const [left, right] = splitResult;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = {
+      ...state.clips,
+      [left.id]: left,
+      [right.id]: right,
+    };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, right.id], nextClips) }
+        : t,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: right.id,
+      lastAddedClipId: null,
+      history: nextHistory,
+      editMessages: [],
+    });
+  },
+
+  duplicateSelectedClip: () => {
+    const state = get();
+    const selectedId = state.selectedClipId;
+    if (!selectedId) {
+      set({ editMessages: ['Select a clip to duplicate.'] });
+      return;
+    }
+    const clip = state.clips[selectedId];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (!track) return;
+    if (track.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    let copy: Clip = {
+      ...clip,
+      id: crypto.randomUUID(),
+      startOnTimeline: clipEnd(clip),
+    };
+
+    const allClips = Object.values(state.clips);
+    let overlap = findOverlap(allClips, copy);
+    while (overlap) {
+      copy = moveClip(copy, clipEnd(overlap));
+      overlap = findOverlap(allClips, copy);
+    }
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips = { ...state.clips, [copy.id]: copy };
+    const nextTracks = state.tracks.map((t) =>
+      t.id === track.id
+        ? { ...t, clipIds: sortTrackClipIds([...t.clipIds, copy.id], nextClips) }
+        : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: copy.id,
+      lastAddedClipId: copy.id,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      editMessages: [],
+    });
+  },
+
   deleteSelectedClip: () => {
     const state = get();
     const selectedId = state.selectedClipId;
@@ -671,6 +1015,63 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     delete nextClips[selectedId];
     const nextTracks = state.tracks.map((t) =>
       t.id === clip.trackId ? { ...t, clipIds: t.clipIds.filter((cid) => cid !== selectedId) } : t,
+    );
+    const nextTimelineDuration = computeTimelineDuration(
+      nextClips,
+      state.media,
+      state.selectedMediaId,
+    );
+
+    set({
+      tracks: nextTracks,
+      clips: nextClips,
+      selectedClipId: null,
+      lastAddedClipId: null,
+      history: nextHistory,
+      timelineDuration: nextTimelineDuration,
+      playhead: clamp(state.playhead, 0, nextTimelineDuration),
+      editMessages: [],
+    });
+  },
+
+  rippleDeleteSelectedClip: () => {
+    const state = get();
+    const selectedId = state.selectedClipId;
+    if (!selectedId) return;
+    const clip = state.clips[selectedId];
+    if (!clip) return;
+    const track = state.tracks.find((t) => t.id === clip.trackId);
+    if (!track) return;
+    if (track.locked) {
+      set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
+      return;
+    }
+
+    const gapDuration = clipTimelineDuration(clip);
+    const removedStart = clip.startOnTimeline;
+
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextClips: Record<ClipId, Clip> = { ...state.clips };
+    delete nextClips[selectedId];
+
+    for (const cid of track.clipIds) {
+      if (cid === selectedId) continue;
+      const other = nextClips[cid];
+      if (other && other.startOnTimeline > removedStart) {
+        nextClips[cid] = moveClip(other, Math.max(0, other.startOnTimeline - gapDuration));
+      }
+    }
+
+    const nextTracks = state.tracks.map((t) =>
+      t.id === clip.trackId
+        ? {
+            ...t,
+            clipIds: sortTrackClipIds(
+              t.clipIds.filter((cid) => cid !== selectedId),
+              nextClips,
+            ),
+          }
+        : t,
     );
     const nextTimelineDuration = computeTimelineDuration(
       nextClips,
@@ -822,6 +1223,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, locked } : t)),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setTrackHidden: (trackId: TrackId, hidden: boolean) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || Boolean(track.hidden) === hidden) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    set({
+      tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, hidden } : t)),
       history: nextHistory,
       lastAddedClipId: null,
       editMessages: [],

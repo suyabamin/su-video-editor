@@ -11,9 +11,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
 export function EditToolbar() {
   const selectedClipId = useEditorStore((s) => s.selectedClipId);
   const history = useEditorStore((s) => s.history);
+  const snapEnabled = useEditorStore((s) => s.snapEnabled);
   const addTextClip = useEditorStore((s) => s.addTextClip);
   const splitClipAtPlayhead = useEditorStore((s) => s.splitClipAtPlayhead);
+  const duplicateSelectedClip = useEditorStore((s) => s.duplicateSelectedClip);
   const deleteSelectedClip = useEditorStore((s) => s.deleteSelectedClip);
+  const rippleDeleteSelectedClip = useEditorStore((s) => s.rippleDeleteSelectedClip);
+  const setSnapEnabled = useEditorStore((s) => s.setSnapEnabled);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
 
@@ -39,7 +43,11 @@ export function EditToolbar() {
 
       if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault();
-        useEditorStore.getState().deleteSelectedClip();
+        if (event.shiftKey) {
+          useEditorStore.getState().rippleDeleteSelectedClip();
+        } else {
+          useEditorStore.getState().deleteSelectedClip();
+        }
         return;
       }
 
@@ -59,9 +67,43 @@ export function EditToolbar() {
         return;
       }
 
-      if (!mod && !event.altKey && key === 's') {
+      if (mod && key === 'd') {
         event.preventDefault();
-        useEditorStore.getState().splitClipAtPlayhead();
+        useEditorStore.getState().duplicateSelectedClip();
+        return;
+      }
+
+      if (!mod && !event.altKey) {
+        if (key === 's') {
+          event.preventDefault();
+          useEditorStore.getState().splitClipAtPlayhead();
+          return;
+        }
+        if (key === 'v') {
+          useEditorStore.getState().setActiveTool('select');
+          return;
+        }
+        if (key === 'c') {
+          useEditorStore.getState().setActiveTool('razor');
+          return;
+        }
+        if (key === 'h') {
+          useEditorStore.getState().setActiveTool('hand');
+          return;
+        }
+        if (key === 'z') {
+          useEditorStore.getState().setActiveTool('zoom');
+          return;
+        }
+        if (key === 'arrowleft') {
+          event.preventDefault();
+          useEditorStore.getState().stepPlayheadFrame(-1);
+          return;
+        }
+        if (key === 'arrowright') {
+          event.preventDefault();
+          useEditorStore.getState().stepPlayheadFrame(1);
+        }
       }
     };
 
@@ -73,6 +115,16 @@ export function EditToolbar() {
 
   return (
     <div className="cf-edit-toolbar">
+      <button
+        type="button"
+        className={`cf-btn${snapEnabled ? ' cf-btn-active' : ''}`}
+        aria-label="Toggle snapping"
+        aria-pressed={snapEnabled}
+        onClick={() => setSnapEnabled(!snapEnabled)}
+        title="Snap clips to edges and playhead"
+      >
+        Snap
+      </button>
       <button type="button" className="cf-btn" aria-label="Add text" onClick={() => addTextClip()}>
         Add text
       </button>
@@ -82,8 +134,29 @@ export function EditToolbar() {
         aria-label="Split at playhead"
         disabled={!hasSelectedClip}
         onClick={splitClipAtPlayhead}
+        title="Split selected clip at playhead (S)"
       >
         Split
+      </button>
+      <button
+        type="button"
+        className="cf-btn"
+        aria-label="Duplicate clip"
+        disabled={!hasSelectedClip}
+        onClick={duplicateSelectedClip}
+        title="Duplicate selected clip (Ctrl+D)"
+      >
+        Duplicate
+      </button>
+      <button
+        type="button"
+        className="cf-btn"
+        aria-label="Ripple delete"
+        disabled={!hasSelectedClip}
+        onClick={rippleDeleteSelectedClip}
+        title="Delete clip and close gap (Shift+Delete)"
+      >
+        Ripple Del
       </button>
       <button
         type="button"
@@ -91,6 +164,7 @@ export function EditToolbar() {
         aria-label="Delete clip"
         disabled={!hasSelectedClip}
         onClick={deleteSelectedClip}
+        title="Delete selected clip (Delete)"
       >
         Delete
       </button>
