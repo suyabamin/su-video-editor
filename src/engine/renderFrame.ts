@@ -1,4 +1,5 @@
 ﻿import { applyColorGradeToRgba } from './colorGrade.ts';
+import { applyChromaKeyToRgba, applyMaskToRgba } from './compositing.ts';
 import type { FrameEffects, TransitionTransform } from './effects.ts';
 
 export interface FitRect {
@@ -129,7 +130,21 @@ function drawFittedPass(
   ctx.restore();
 }
 
-/** Clear the canvas, fill black, and draw source fitted inside width x height with transform and effects. */
+export interface RenderFrameOptions {
+  /** False composites this layer over the existing canvas (Phase 6). */
+  clear?: boolean;
+}
+
+function compositeOperationFor(effects?: FrameEffects): GlobalCompositeOperation {
+  return (effects?.blendMode && effects.blendMode !== 'normal'
+    ? effects.blendMode
+    : 'source-over') as GlobalCompositeOperation;
+}
+
+/**
+ * Draw one visual layer. By default this clears to black for backwards
+ * compatibility; compositing callers pass clear:false for upper layers.
+ */
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
@@ -137,10 +152,13 @@ export function renderFrame(
   height: number,
   transform?: FrameTransform,
   effects?: FrameEffects,
+  options?: RenderFrameOptions,
 ): void {
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, width, height);
+  if (options?.clear !== false) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+  }
 
   const { width: srcW, height: srcH } = getSourceDimensions(source);
   const rotation = transform?.rotation ?? 0;
@@ -165,75 +183,106 @@ export function renderFrame(
     : undefined;
 
   const rect = computeRotatedFitRect(srcRect?.sw ?? srcW, srcRect?.sh ?? srcH, width, height, rotation);
-  if (rect.w <= 0 || rect.h <= 0) {
-    return;
-  }
+  if (rect.w <= 0 || rect.h <= 0) return;
 
   const drawW = rotation === 90 || rotation === 270 ? rect.h : rect.w;
   const drawH = rotation === 90 || rotation === 270 ? rect.w : rect.h;
   const transition = effects?.transition;
   const baseAlpha = (transition?.alpha ?? 1) * (transform?.opacity ?? 1);
+  const needsLayer = Boolean(
+    effects?.colorGrade ||
+    effects?.chromaKey?.enabled ||
+    effects?.mask?.enabled ||
+    (effects?.blendMode && effects.blendMode !== 'normal') ||
+    (effects && effects.glow > 0),
+  );
 
-  if (effects?.colorGrade && typeof document !== 'undefined') {
-    // Grade on a transparent offscreen so letterbox black is not lifted.
-    const off = document.createElement('canvas');
-    off.width = width;
-    off.height = height;
-    const offCtx = off.getContext('2d');
-    if (offCtx) {
+  const drawInto = (target: CanvasRenderingContext2D) => {
+    drawFittedPass(
+      target, source, width, height, drawW, drawH, rotation, flipH, flipV,
+      transition, baseAlpha, undefined, effects?.filter, transform, srcRect,
+    );
+    if (effects && effects.glow > 0) {
       drawFittedPass(
-        offCtx, source, width, height, drawW, drawH, rotation, flipH, flipV,
-        transition, baseAlpha, undefined, effects.filter, transform, srcRect,
+        target, source, width, height, drawW, drawH, rotation, flipH, flipV,
+        transition, baseAlpha * effects.glow, 'screen', 'blur(12px)', transform, srcRect,
       );
-      try {
-        const image = offCtx.getImageData(0, 0, width, height);
-        applyColorGradeToRgba(image.data, width, height, effects.colorGrade, effects.lut);
-        offCtx.putImageData(image, 0, 0);
-      } catch {
-        // Canvas tainting should not happen for blob media; fall through ungraded.
-      }
-      ctx.drawImage(off, 0, 0);
-    } else {
-      drawFittedPass(ctx, source, width, height, drawW, drawH, rotation, flipH, flipV,
-        transition, baseAlpha, undefined, effects.filter, transform, srcRect);
     }
-  } else {
-    drawFittedPass(
-      ctx,
-      source,
-      width,
-      height,
-      drawW,
-      drawH,
-      rotation,
-      flipH,
-      flipV,
-      transition,
-      baseAlpha,
-      undefined,
-      effects?.filter,
-      transform,
-      srcRect,
-    );
+  };
+
+  if (needsLayer && typeof document !== 'undefined') {
+    const layer = document.createElement('canvas');
+    layer.width = width;
+    layer.height = height;
+    const layerCtx = layer.getContext('2d');
+    if (layerCtx) {
+      drawInto(layerCtx);
+      try {
+        const image = layerCtx.getImageData(0, 0, width, height);
+        if (effects?.colorGrade) {
+          applyColorGradeToRgba(image.data, width, height, effects.colorGrade, effects.lut);
+        }
+        if (effects?.chromaKey?.enabled) applyChromaKeyToRgba(image.data, effects.chromaKey);
+        if (effects?.mask?.enabled) applyMaskToRgba(image.data, width, height, effects.mask);
+        layerCtx.putImageData(image, 0, 0);
+      } catch {
+        // Blob media should not taint the canvas; keep the unprocessed layer.
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = compositeOperationFor(effects);
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+      return;
+    }
   }
 
-  if (effects && effects.glow > 0) {
-    drawFittedPass(
-      ctx,
-      source,
-      width,
-      height,
-      drawW,
-      drawH,
-      rotation,
-      flipH,
-      flipV,
-      transition,
-      baseAlpha * effects.glow,
-      'screen',
-      'blur(12px)',
-      transform,
-      srcRect,
-    );
+  // Direct fallback (also used by unit-test canvas mocks).
+  ctx.save();
+  ctx.globalCompositeOperation = compositeOperationFor(effects);
+  drawInto(ctx);
+  ctx.restore();
+}
+
+/** Apply an adjustment layer's color/effects to everything below it. */
+export function renderAdjustmentLayer(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  effects: FrameEffects,
+): void {
+  if (typeof document === 'undefined') return;
+  const copy = document.createElement('canvas');
+  copy.width = width;
+  copy.height = height;
+  const copyCtx = copy.getContext('2d');
+  if (!copyCtx) return;
+  copyCtx.drawImage(ctx.canvas, 0, 0);
+  if (effects.filter && effects.filter !== 'none' && 'filter' in copyCtx) {
+    const filtered = document.createElement('canvas');
+    filtered.width = width;
+    filtered.height = height;
+    const filteredCtx = filtered.getContext('2d');
+    if (filteredCtx) {
+      filteredCtx.filter = effects.filter;
+      filteredCtx.drawImage(copy, 0, 0);
+      copyCtx.clearRect(0, 0, width, height);
+      copyCtx.drawImage(filtered, 0, 0);
+    }
   }
+  try {
+    const image = copyCtx.getImageData(0, 0, width, height);
+    if (effects.colorGrade) {
+      applyColorGradeToRgba(image.data, width, height, effects.colorGrade, effects.lut);
+    }
+    if (effects.chromaKey?.enabled) applyChromaKeyToRgba(image.data, effects.chromaKey);
+    if (effects.mask?.enabled) applyMaskToRgba(image.data, width, height, effects.mask);
+    copyCtx.putImageData(image, 0, 0);
+  } catch {
+    // Keep the filtered copy if pixel access is unavailable.
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = compositeOperationFor(effects);
+  ctx.globalAlpha = effects.transition?.alpha ?? 1;
+  ctx.drawImage(copy, 0, 0);
+  ctx.restore();
 }

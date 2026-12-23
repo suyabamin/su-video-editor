@@ -45,3 +45,91 @@ export function resolvePreviewSource(
 
   return null;
 }
+
+export interface PreviewLayer {
+  /** Stable render key, including nested path. */
+  key: string;
+  clip: Clip;
+  track: Track;
+  mediaId?: MediaId;
+  kind: PreviewVisualKind | 'adjustment';
+  sourceTime: number;
+  speed: number;
+  /** Effective timeline start after nested offsets (for transitions/motion). */
+  timelineStart: number;
+  parentClip?: Clip;
+}
+
+/**
+ * Resolve every visual layer at playhead, bottom-to-top. Adjustment layers
+ * and nested sequences are flattened in track order so preview compositing
+ * follows the same order as the export filtergraph.
+ */
+export function resolvePreviewLayers(
+  state: PreviewMappingInput,
+  playhead: number,
+): PreviewLayer[] {
+  const layers: PreviewLayer[] = [];
+
+  const visit = (
+    tracks: Track[],
+    clips: Record<ClipId, Clip>,
+    localPlayhead: number,
+    timelineOffset: number,
+    parentClip: Clip | undefined,
+    path: string,
+    depth: number,
+  ) => {
+    if (depth > 4) return;
+    const allClips = Object.values(clips);
+    for (const track of tracks) {
+      if (track.hidden) continue;
+      if (track.kind !== 'video' && track.kind !== 'adjustment') continue;
+      const clip = clipAtTime(allClips, track.clipIds, localPlayhead);
+      if (!clip) continue;
+      const timelineStart = timelineOffset + clip.startOnTimeline;
+      if (clip.nested) {
+        const nestedLocal = clip.inPoint + (localPlayhead - clip.startOnTimeline) * withSpeedDefault(clip).speed;
+        visit(
+          clip.nested.tracks,
+          clip.nested.clips,
+          nestedLocal,
+          timelineStart - clip.inPoint / withSpeedDefault(clip).speed,
+          clip,
+          `${path}/${clip.id}`,
+          depth + 1,
+        );
+        continue;
+      }
+      if (track.kind === 'adjustment' || clip.adjustment) {
+        layers.push({
+          key: `${path}/${clip.id}`,
+          clip,
+          track,
+          kind: 'adjustment',
+          sourceTime: 0,
+          speed: 1,
+          timelineStart,
+          parentClip,
+        });
+        continue;
+      }
+      const asset = state.media[clip.mediaId];
+      if (!asset || (asset.kind !== 'video' && asset.kind !== 'image')) continue;
+      layers.push({
+        key: `${path}/${clip.id}`,
+        clip,
+        track,
+        mediaId: clip.mediaId,
+        kind: asset.kind,
+        sourceTime: sourceTimeAt(clip, localPlayhead),
+        speed: withSpeedDefault(clip).speed,
+        timelineStart,
+        parentClip,
+      });
+    }
+  };
+
+  visit(state.tracks, state.clips, playhead, 0, undefined, 'root', 0);
+  return layers;
+}

@@ -17,7 +17,7 @@ export interface MediaAsset {
 
 export type TrackId = string;
 export type ClipId = string;
-export type TrackKind = 'video' | 'audio' | 'text';
+export type TrackKind = 'video' | 'audio' | 'text' | 'adjustment';
 export type TransitionKind = 'none' | 'fade' | 'slide' | 'zoom';
 
 export interface Clip {
@@ -60,6 +60,13 @@ export interface Clip {
   crop?: ClipCrop;
   /** Phase 4 professional color grade (session-only LUT referenced by id). */
   colorGrade?: ColorGrade;
+  /** Phase 6 compositing controls (preview + export). */
+  chromaKey?: ChromaKey;
+  mask?: ClipMask;
+  blendMode?: BlendMode;
+  /** Adjustment clips carry no media; nested clips carry a session snapshot. */
+  adjustment?: boolean;
+  nested?: NestedSequence;
   targetLoudness?: number; // LUFS for loudnorm (audio stabilizer)
   maxPeak?: number; // 0..1 for compressor/noise reducer
   noiseReduction?: number; // 0..1 noise reduction amount
@@ -228,4 +235,45 @@ export interface ColorGrade {
   lutId?: string;
   lutIntensity: number; // 0..1
   presetId?: string;
+}
+
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+;
+
+export interface ChromaKey {
+  enabled: boolean;
+  color: string; // #rrggbb key color
+  similarity: number; // 0..1
+  smoothness: number; // 0..1 alpha edge width
+  spill: number; // 0..1 spill suppression
+}
+
+export interface ClipMask {
+  enabled: boolean;
+  shape: 'rectangle' | 'ellipse';
+  xPct: number; // center, percent of frame width
+  yPct: number; // center, percent of frame height
+  widthPct: number; // percent of frame width
+  heightPct: number; // percent of frame height
+  featherPct: number; // 0..25, percent of frame width
+  invert: boolean;
+}
+
+export interface NestedSequence {
+  name: string;
+  duration: number;
+  tracks: Track[];
+  clips: Record<ClipId, Clip>;
 }

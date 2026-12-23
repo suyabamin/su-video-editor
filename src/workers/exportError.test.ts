@@ -17,5 +17,10 @@ describe('formatExportErrorMessage', () => {
   it('preserves non-memory error messages and falls back safely', () => {
     expect(formatExportErrorMessage(new Error('Invalid codec'))).toBe('Invalid codec');
     expect(formatExportErrorMessage(null)).toBe('Export failed.');
+    expect(
+      formatExportErrorMessage(new Error('FFmpeg encoding failed with exit code 1.'), [
+        "No such filter: 'despill'",
+      ]),
+    ).toContain("No such filter: 'despill'");
   });
 });

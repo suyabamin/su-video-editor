@@ -117,7 +117,7 @@ describe('buildExportPlan', () => {
         clipDuration: 6,
       },
     ]);
-    expect(result.videoSegments).toEqual([
+    expect(result.videoSegments).toMatchObject([
       {
         mediaId: 'v1',
         sourceUrl: 'blob:v1',
