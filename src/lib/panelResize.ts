@@ -60,7 +60,7 @@ export const WORKSPACE_PRESETS: Record<WorkspacePreset, WorkspaceLayout> = {
     showRightPanel: true,
     monitorMode: 'dual',
     leftTab: 'effects',
-    rightTab: 'properties',
+    rightTab: 'audio',
   },
 };
 

@@ -2,6 +2,14 @@ import { create } from 'zustand';
 import { withEffectDefaults, withTextDefaults } from '../engine/clipDefaults.ts';
 import { clampEffects } from '../engine/effects.ts';
 import { applyColorPreset, normalizeColorGrade } from '../engine/colorGrade.ts';
+import {
+  cloneMasterAudio,
+  cloneTrackAudioMix,
+  defaultMasterAudio,
+  normalizeMasterAudio,
+  normalizeTrackAudioMix,
+  trackMixFor,
+} from '../engine/audioMix.ts';
 import type { CubeLut } from '../engine/lut.ts';
 import { DEFAULT_FONT_ID, FONTS } from '../engine/fonts.ts';
 import {
@@ -36,11 +44,13 @@ import type {
   KeyframeEasing,
   KeyframeProperty,
   MediaKind,
+  MasterAudioSettings,
   MonitorMode,
   RightPanelTab,
   TimelineTool,
   Track,
   TrackId,
+  TrackAudioMix,
   TransitionKind,
   TrimMode,
   VideoEffectConfig,
@@ -84,6 +94,7 @@ export interface MediaMetadata {
 export interface TimelineSnapshot {
   tracks: Track[];
   clips: Record<ClipId, Clip>;
+  audioMaster: MasterAudioSettings;
 }
 
 export interface TextClipPatch {
@@ -124,7 +135,11 @@ function createDefaultTracks(): Track[] {
   ];
 }
 
-function cloneSnapshot(tracks: Track[], clips: Record<ClipId, Clip>): TimelineSnapshot {
+function cloneSnapshot(
+  tracks: Track[],
+  clips: Record<ClipId, Clip>,
+  audioMaster: MasterAudioSettings = defaultMasterAudio(),
+): TimelineSnapshot {
   const clonedClips: Record<ClipId, Clip> = {};
   for (const [id, clip] of Object.entries(clips)) {
     clonedClips[id] = {
@@ -156,8 +171,10 @@ function cloneSnapshot(tracks: Track[], clips: Record<ClipId, Clip>): TimelineSn
     tracks: tracks.map((track) => ({
       ...track,
       clipIds: [...track.clipIds],
+      audioMix: cloneTrackAudioMix(track.audioMix),
     })),
     clips: clonedClips,
+    audioMaster: cloneMasterAudio(audioMaster),
   };
 }
 
@@ -302,6 +319,7 @@ export interface EditorState {
   /** Session-only imported .cube LUTs by id; never persisted. */
   luts: Record<string, CubeLut>;
   colorBypass: boolean;
+  audioMaster: MasterAudioSettings;
   importFiles: (files: File[]) => Promise<void>;
   removeMedia: (id: MediaId) => void;
   clearAll: () => void;
@@ -345,6 +363,10 @@ export interface EditorState {
   setTrackLocked: (trackId: TrackId, locked: boolean) => void;
   setTrackHidden: (trackId: TrackId, hidden: boolean) => void;
   setTrackSolo: (trackId: TrackId, solo: boolean) => void;
+  setTrackAudioMix: (trackId: TrackId, patch: Partial<TrackAudioMix>) => void;
+  resetTrackAudioMix: (trackId: TrackId) => void;
+  setMasterAudio: (patch: Partial<MasterAudioSettings>) => void;
+  resetMasterAudio: () => void;
   setTrimMode: (mode: TrimMode) => void;
   addMarkerAtPlayhead: () => void;
   removeMarkerById: (id: string) => void;
@@ -419,6 +441,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   trimMode: 'normal',
   luts: {},
   colorBypass: false,
+  audioMaster: defaultMasterAudio(),
 
   importFiles: async (files: File[]) => {
     const errors: string[] = [];
@@ -525,7 +548,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       let nextEditMessages = curr.editMessages;
 
       if (removedClipIds.size > 0) {
-        nextHistory = push(curr.history, cloneSnapshot(curr.tracks, curr.clips));
+        nextHistory = push(curr.history, cloneSnapshot(curr.tracks, curr.clips, curr.audioMaster));
         nextClips = { ...curr.clips };
         for (const clipId of removedClipIds) {
           delete nextClips[clipId];
@@ -590,6 +613,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       markers: [],
       luts: {},
       colorBypass: false,
+      audioMaster: defaultMasterAudio(),
     });
   },
 
@@ -847,7 +871,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ]
       : [];
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [candidate.id]: candidate };
     const nextTracks = state.tracks.map((t) =>
       t.id === track.id
@@ -930,7 +954,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ]
       : [];
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [candidate.id]: candidate };
     const nextTracks = state.tracks.map((t) =>
       t.id === trackId
@@ -983,7 +1007,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [id]: trimmed };
     const nextTracks = state.tracks.map((t) =>
       t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips) } : t,
@@ -1027,7 +1051,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     const [left, right] = splitResult;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = {
       ...state.clips,
       [left.id]: left,
@@ -1065,7 +1089,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     const [left, right] = splitResult;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = {
       ...state.clips,
       [left.id]: left,
@@ -1116,7 +1140,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       overlap = findOverlap(allClips, copy);
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [copy.id]: copy };
     const nextTracks = state.tracks.map((t) =>
       t.id === track.id
@@ -1152,7 +1176,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips };
     delete nextClips[selectedId];
     const nextTracks = state.tracks.map((t) =>
@@ -1192,7 +1216,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const gapDuration = clipTimelineDuration(clip);
     const removedStart = clip.startOnTimeline;
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips: Record<ClipId, Clip> = { ...state.clips };
     delete nextClips[selectedId];
 
@@ -1254,7 +1278,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [id]: moved };
     const nextTracks = state.tracks.map((t) =>
       t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips) } : t,
@@ -1286,7 +1310,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!clip) return;
     const updated = setVolume(clip, v);
     if ((clip.volume ?? 1) === updated.volume) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1306,7 +1330,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     ) {
       return;
     }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1321,7 +1345,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const clip = state.clips[state.selectedClipId];
     if (!clip) return;
     const updated = rotateClip(clip, direction);
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [clip.id]: updated },
       history: nextHistory,
@@ -1336,7 +1360,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const clip = state.clips[state.selectedClipId];
     if (!clip) return;
     const updated = toggleFlip(clip, axis);
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [clip.id]: updated },
       history: nextHistory,
@@ -1349,7 +1373,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const track = state.tracks.find((t) => t.id === trackId);
     if (!track || track.muted === muted) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, muted } : t)),
       history: nextHistory,
@@ -1362,7 +1386,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const track = state.tracks.find((t) => t.id === trackId);
     if (!track || track.locked === locked) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, locked } : t)),
       history: nextHistory,
@@ -1375,7 +1399,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const track = state.tracks.find((t) => t.id === trackId);
     if (!track || Boolean(track.hidden) === hidden) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, hidden } : t)),
       history: nextHistory,
@@ -1388,11 +1412,56 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     const track = state.tracks.find((t) => t.id === trackId);
     if (!track || Boolean(track.solo) === solo) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, solo } : t)),
       history: nextHistory, lastAddedClipId: null, editMessages: [],
     });
+  },
+
+  setTrackAudioMix: (trackId, patch) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || track.kind === 'text') return;
+    const nextMix = normalizeTrackAudioMix({ ...trackMixFor(track), ...patch });
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({
+      tracks: state.tracks.map((t) => (t.id === trackId ? { ...t, audioMix: nextMix } : t)),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  resetTrackAudioMix: (trackId) => {
+    const state = get();
+    const track = state.tracks.find((t) => t.id === trackId);
+    if (!track || !track.audioMix) return;
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({
+      tracks: state.tracks.map((t) => {
+        if (t.id !== trackId) return t;
+        const next = { ...t };
+        delete next.audioMix;
+        return next;
+      }),
+      history: nextHistory,
+      lastAddedClipId: null,
+      editMessages: [],
+    });
+  },
+
+  setMasterAudio: (patch) => {
+    const state = get();
+    const nextMaster = normalizeMasterAudio({ ...state.audioMaster, ...patch });
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({ audioMaster: nextMaster, history: nextHistory, lastAddedClipId: null, editMessages: [] });
+  },
+
+  resetMasterAudio: () => {
+    const state = get();
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    set({ audioMaster: defaultMasterAudio(), history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
   setTrimMode: (mode: TrimMode) => set({ trimMode: mode }),
@@ -1431,7 +1500,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       nextClips = slideClip(state.clips, track?.clipIds ?? [], id, value, sourceDurations);
     }
     if (!nextClips) { set({ editMessages: ['That trim is not possible here (source limits or no adjacent clip).'] }); return; }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextTracks = state.tracks.map((t) => t.id === clip.trackId ? { ...t, clipIds: sortTrackClipIds(t.clipIds, nextClips!) } : t);
     const nextTimelineDuration = computeTimelineDuration(nextClips, state.media, state.selectedMediaId);
     set({ clips: nextClips, tracks: nextTracks, history: nextHistory, timelineDuration: nextTimelineDuration,
@@ -1488,7 +1557,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ? [`Text clip was placed after ${lastOverlap.text ?? 'existing clip'} on ${track.name}.`]
       : [];
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [candidate.id]: candidate };
     const nextTracks = state.tracks.map((t) =>
       t.id === track.id
@@ -1545,7 +1614,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const nextClips = { ...state.clips, [id]: updated };
     const nextTimelineDuration = computeTimelineDuration(
       nextClips,
@@ -1620,7 +1689,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1649,7 +1718,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: { ...clip, fontId } },
       history: nextHistory,
@@ -1696,7 +1765,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       blurPx: clamped.blurPx,
       glow: clamped.glow,
     };
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1745,7 +1814,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       transitionIn: normalized.transitionIn,
       transitionInSec: normalized.transitionInSec,
     };
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1791,7 +1860,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       transitionIn: 'none',
       transitionInSec: 0,
     };
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1820,7 +1889,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       presetId: patch.presetId ?? current.presetId,
     });
     if (JSON.stringify(current) === JSON.stringify(merged)) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: { ...clip, colorGrade: merged } },
       history: nextHistory,
@@ -1844,7 +1913,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set({ editMessages: [`${track.name} is locked.`], lastAddedClipId: null });
       return;
     }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     const updated = { ...clip };
     delete updated.colorGrade;
     set({
@@ -1902,7 +1971,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         : [...existing, enhancement.config];
       updated = { ...clip, videoEffects };
     }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: updated },
       history: nextHistory,
@@ -1935,7 +2004,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (prop === 'opacity') tr.opacity = v;
       updated = { ...clip, transform: tr };
     }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -1951,7 +2020,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const updated = existing
       ? removeKf(clip, prop, existing.time)
       : upsertKeyframe(clip, prop, local, motionAt(clip, local)[prop]);
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -1960,7 +2029,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const clip = state.clips[id];
     if (!clip) return;
     const updated = removeKf(clip, prop, time);
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -1970,7 +2039,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!clip) return;
     const dur = clipTimelineDuration(clip);
     const updated = moveKf(clip, prop, from, Math.min(dur, Math.max(0, to)));
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -1981,7 +2050,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const found = keyframesFor(clip, prop).find((kf) => Math.abs(kf.time - time) <= 0.01);
     if (!found) return;
     const updated = upsertKeyframe(clip, prop, found.time, found.value, easing);
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -2014,7 +2083,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         bottom: clampSide(crop.bottom),
       },
     };
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
@@ -2035,13 +2104,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       updated = upsertKeyframe(upsertKeyframe(updated, 'scale', 0, 1.2), 'scale', dur, 1.2);
       updated = upsertKeyframe(upsertKeyframe(updated, 'positionX', 0, -6, 'ease-in-out'), 'positionX', dur, 6);
     }
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips));
+    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({ clips: { ...state.clips, [id]: updated }, history: nextHistory, lastAddedClipId: null, editMessages: [] });
   },
 
   undo: () => {
     const state = get();
-    const result = undoHistory(state.history, cloneSnapshot(state.tracks, state.clips));
+    const result = undoHistory(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     if (!result) return;
 
     const nextClips = result.value.clips;
@@ -2057,6 +2126,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      audioMaster: cloneMasterAudio(result.value.audioMaster ?? state.audioMaster),
       history: result.history,
       selectedClipId: nextSelectedClipId,
       lastAddedClipId: null,
@@ -2068,7 +2138,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   redo: () => {
     const state = get();
-    const result = redoHistory(state.history, cloneSnapshot(state.tracks, state.clips));
+    const result = redoHistory(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     if (!result) return;
 
     const nextClips = result.value.clips;
@@ -2084,6 +2154,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       tracks: nextTracks,
       clips: nextClips,
+      audioMaster: cloneMasterAudio(result.value.audioMaster ?? state.audioMaster),
       history: result.history,
       selectedClipId: nextSelectedClipId,
       lastAddedClipId: null,

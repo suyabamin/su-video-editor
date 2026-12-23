@@ -9,6 +9,7 @@ import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
 import { normalizeColorGrade } from './colorGrade.ts';
 import { serializeCubeLut, type CubeLut } from './lut.ts';
+import { cloneMasterAudio, cloneTrackAudioMix, defaultMasterAudio, trackMixFor } from './audioMix.ts';
 import type {
   AudioEffectConfig,
   Clip,
@@ -19,8 +20,11 @@ import type {
   KeyframeProperty,
   ClipId,
   MediaAsset,
+  MasterAudioSettings,
   MediaId,
   Track,
+  TrackAudioMix,
+  TrackId,
   TransitionKind,
   VideoEffectConfig,
 } from './types.ts';
@@ -79,6 +83,8 @@ export interface AudioSegment {
   clipDuration?: number;
   audioEffects?: AudioEffectConfig[];
   volumeKeyframes?: Keyframe[];
+  trackId?: TrackId;
+  trackMix?: TrackAudioMix;
 }
 
 export interface TextSegment {
@@ -107,6 +113,7 @@ export interface ExportPlan {
   videoSegments: VideoSegment[];
   audioSegments: AudioSegment[];
   textSegments?: TextSegment[];
+  audioMaster?: MasterAudioSettings;
   warnings: string[];
 }
 
@@ -116,6 +123,7 @@ export interface BuildExportPlanInput {
   media: Record<MediaId, MediaAsset>;
   resolution: ResolutionPreset;
   luts?: Record<string, CubeLut>;
+  audioMaster?: MasterAudioSettings;
 }
 
 /** Build a pure serializable ExportPlan from tracks, clips, and media metadata. */
@@ -256,6 +264,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
             clipDuration: dur,
             audioEffects: clip.audioEffects,
             volumeKeyframes: clip.keyframes?.volume,
+            trackId: track.id,
+            trackMix: cloneTrackAudioMix(trackMixFor(track)),
           });
         }
       } else if (
@@ -275,6 +285,8 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
           clipDuration: dur,
           audioEffects: clip.audioEffects,
           volumeKeyframes: clip.keyframes?.volume,
+          trackId: track.id,
+          trackMix: cloneTrackAudioMix(trackMixFor(track)),
         });
       }
     }
@@ -291,6 +303,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
     audioSegments,
     textSegments,
     lutFiles,
+    audioMaster: cloneMasterAudio(input.audioMaster ?? defaultMasterAudio()),
     warnings,
   };
 }
