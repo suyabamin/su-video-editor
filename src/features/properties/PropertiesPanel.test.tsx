@@ -154,6 +154,25 @@ describe('PropertiesPanel and TrackControls', () => {
     expect(useEditorStore.getState().clips[clipId].text).toBe('Hello World');
   });
 
+  it('commits typed text on unmount when selection changes before blur', () => {
+    const { unmount } = render(
+      <>
+        <EditToolbar />
+        <PropertiesPanel />
+      </>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add text' }));
+    const clipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
+
+    const textInput = screen.getByLabelText('Text content');
+    fireEvent.change(textInput, { target: { value: 'বাংলা টেক্সট' } });
+    // No blur/Enter: selecting another clip unmounts the form.
+    unmount();
+
+    expect(useEditorStore.getState().clips[clipId].text).toBe('বাংলা টেক্সট');
+  });
+
   it('lists three fonts in Font select and updates clip fontId in store', () => {
     useEditorStore.getState().addTextClip(0);
     const clipId = useEditorStore.getState().tracks.find((t) => t.id === 'text-1')!.clipIds[0];
