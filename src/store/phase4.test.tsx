@@ -66,7 +66,7 @@ describe('phase 4 color store, export and UI', () => {
     expect(useEditorStore.getState().colorBypass).toBe(false);
   });
 
-  it('export plan carries grade and baked LUT file; ffmpeg uses lut3d/curves/vibrance/unsharp', () => {
+  it('export plan bakes the whole grade into one LUT file; ffmpeg uses lut3d/unsharp only', () => {
     const lut = parseCubeLut(SWAP, 'swap.cube', 'lut-swap');
     useEditorStore.getState().importLutForClip('c1', lut);
     useEditorStore.getState().setColorGrade('c1', {
@@ -92,10 +92,12 @@ describe('phase 4 color store, export and UI', () => {
     const cmd = buildFFmpegCommand(plan, new Set());
     const filter = cmd.args[cmd.args.indexOf('-filter_complex') + 1];
     expect(filter).toContain("lut3d=file='lut0.cube':interp=tetrahedral");
-    expect(filter).toContain('curves=master=');
-    expect(filter).toContain('vibrance=intensity=0.3');
-    expect(filter).toContain('huesaturation=colors=r:saturation=0.4:intensity=0.1');
-    expect(filter).toContain('unsharp=5:5:0.8');
+    // Grade math is baked into the cube; no separate approximation filters.
+    expect(filter).not.toContain('curves=master=');
+    expect(filter).not.toContain('vibrance=');
+    expect(filter).not.toContain('huesaturation=');
+    expect(plan.lutFiles?.[0].content).toContain('LUT_3D_SIZE 33');
+    expect(filter).toContain('unsharp=5:5:0.45');
   });
 
   it('renders color panel sliders, presets, scopes, curves and LUT import', () => {
