@@ -176,3 +176,12 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Fixed empty-filter graph bug found during export verification (label-only chain needs no comma before next filter); export error message now includes FFmpeg log tail
 - [x] Verified: typecheck, lint, 244/244 tests (50 files), production build, git diff --check
 - [ ] Partial/manual: mask keyframes not implemented (static mask only); nested sequence is a snapshot (editing originals does not update it, no nested-timeline editor, parent transform/keyframe group compositing approximate in export flattening); despill green/blue only; preview/export chroma similarity and mask feather are close approximations, not bit-identical; real green-screen footage, real-device touch, live Vercel verification pending
+
+## Color Engine v2 — Complex Math Rebuild (2026-12-24)
+- [x] Gentle perceptual slider response (fine control near centre); exposure in shaped stops; temperature/tint via Planckian-locus Kelvin gains; eyedropper white balance (pick neutral in program monitor, linear gains, clear WB)
+- [x] Filmic tonal curve: S-curve contrast with soft shoulders, smoothstep highlights/shadows/whites/blacks basis, tanh highlight shoulder/toe; monotonic at extreme combinations (unit-tested); monotone-cubic RGB curves (identity curve is exact)
+- [x] Input color space select: Rec.709, Sony S-Log3, Panasonic V-Log, ARRI LogC3, DJI D-Log (approx); log decode to linear + ACES filmic display transform
+- [x] Preview/export matching: one shared float pipeline; export bakes the whole grade (incl. imported LUT, stacked last) into a 33^3 .cube applied via FFmpeg lut3d tetrahedral; sharpness separate unsharp/convolution
+- [x] Live slider preview while dragging (one undo step per drag)
+- [x] Verified headless Chromium (synthetic gradient/color chart): eyedropper neutralised orange cast 187/142/96 -> 142/142/142; graded preview mean RGB 154.7/147.6/129.6 vs exported frame 151.4/144.9/126.4 (delta ~3 code values from YUV/compression); 720p export 4.000s full decode OK; console errors 0; storage empty; crossOriginIsolated=true
+- [ ] Manual: real log footage grading, real-device touch, live Vercel verification

@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import {
   COLOR_PRESETS,
   HSL_HUES,
+  INPUT_SPACES,
   computeHistogram,
   computeWaveform,
   evaluateCurve,
   normalizeColorGrade,
+  whiteBalanceGainsFromSample,
 } from '../../engine/colorGrade.ts';
 import { parseCubeLut } from '../../engine/lut.ts';
-import type { ColorCurves, ColorGrade, CurvePoint, HslHue } from '../../engine/types.ts';
+import type { ColorCurves, ColorGrade, CurvePoint, HslHue, InputColorSpace } from '../../engine/types.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
 type ScalarKey =
@@ -36,7 +38,7 @@ function GradeSlider({
   value: number;
   min: number;
   max: number;
-  onCommit: (value: number) => void;
+  onCommit: (value: number, recordHistory: boolean) => void;
 }) {
   const [local, setLocal] = useState(Math.round(value * 100));
   const [prevValue, setPrevValue] = useState(value);
@@ -45,7 +47,12 @@ function GradeSlider({
     setPrevValue(value);
     setLocal(Math.round(value * 100));
   }
-  const commit = () => onCommit(local / 100);
+  const dragging = useRef(false);
+  const liveCommit = (next: number) => {
+    // First move of a drag records one undo step; later moves update live.
+    onCommit(next / 100, !dragging.current);
+    dragging.current = true;
+  };
   return (
     <div className="cf-prop-group">
       <div className="cf-prop-row">
@@ -60,10 +67,10 @@ function GradeSlider({
         max={max}
         step={1}
         value={local}
-        onChange={(e) => setLocal(Number(e.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={commit}
+        onChange={(e) => { setLocal(Number(e.target.value)); liveCommit(Number(e.target.value)); }}
+        onPointerUp={() => { dragging.current = false; }}
+        onKeyUp={() => { dragging.current = false; }}
+        onBlur={() => { dragging.current = false; }}
       />
     </div>
   );
@@ -300,6 +307,8 @@ export function ColorPanel() {
   const setColorBypass = useEditorStore((s) => s.setColorBypass);
   const [hue, setHue] = useState<HslHue>('red');
   const [lutError, setLutError] = useState<string | null>(null);
+  const [pickingWb, setPickingWb] = useState(false);
+  const [wbMessage, setWbMessage] = useState<string | null>(null);
 
   const clip = selectedClipId ? clips[selectedClipId] : undefined;
   const track = clip ? tracks.find((t) => t.id === clip.trackId) : undefined;
@@ -322,6 +331,47 @@ export function ColorPanel() {
     } catch (err) {
       setLutError(err instanceof Error ? err.message : 'Could not parse .cube LUT.');
     }
+  };
+
+  const startWhiteBalancePick = () => {
+    const canvas = document.getElementById('cf-program-canvas') as HTMLCanvasElement | null;
+    if (!canvas) {
+      setWbMessage('Program monitor is not available for picking.');
+      return;
+    }
+    setPickingWb(true);
+    setWbMessage('Click a neutral grey/white area in the program monitor.');
+    const clipId = clip.id;
+    const existing = grade.wbGains ?? { r: 1, g: 1, b: 1 };
+    const onClick = (event: MouseEvent) => {
+      canvas.removeEventListener('click', onClick);
+      setPickingWb(false);
+      try {
+        const rect = canvas.getBoundingClientRect();
+        const cx = Math.floor(((event.clientX - rect.left) / rect.width) * canvas.width);
+        const cy = Math.floor(((event.clientY - rect.top) / rect.height) * canvas.height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        const patch = ctx.getImageData(Math.max(0, cx - 2), Math.max(0, cy - 2), 5, 5).data;
+        let r = 0; let g = 0; let b = 0; let n = 0;
+        for (let i = 0; i < patch.length; i += 4) {
+          r += patch[i]; g += patch[i + 1]; b += patch[i + 2]; n += 1;
+        }
+        const gains = whiteBalanceGainsFromSample(r / n / 255, g / n / 255, b / n / 255);
+        if (!gains) {
+          setWbMessage('That area is too dark to judge white balance. Pick a brighter neutral area.');
+          return;
+        }
+        setColorGrade(clipId, {
+          wbGains: { r: existing.r * gains.r, g: existing.g * gains.g, b: existing.b * gains.b },
+          presetId: undefined,
+        });
+        setWbMessage('White balance set from the picked neutral area.');
+      } catch {
+        setWbMessage('Could not sample that area.');
+      }
+    };
+    canvas.addEventListener('click', onClick);
   };
 
   return (
@@ -362,6 +412,44 @@ export function ColorPanel() {
               ))}
             </div>
           </div>
+          <label className="cf-prop-row">
+            <span>Input color space</span>
+            <select
+              className="cf-track-select"
+              aria-label="Input color space"
+              value={grade.inputSpace ?? 'rec709'}
+              onChange={(e) => setColorGrade(clip.id, { inputSpace: e.target.value as InputColorSpace, presetId: undefined })}
+            >
+              {INPUT_SPACES.map((space) => (
+                <option key={space.id} value={space.id}>{space.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="cf-prop-group">
+            <div className="cf-prop-row">
+              <span>White balance eyedropper</span>
+              <span className="cf-prop-buttons">
+                <button
+                  type="button"
+                  className={`cf-btn${pickingWb ? ' cf-btn-active' : ''}`}
+                  aria-pressed={pickingWb}
+                  onClick={startWhiteBalancePick}
+                >
+                  Pick neutral
+                </button>
+                {grade.wbGains && (
+                  <button
+                    type="button"
+                    className="cf-btn"
+                    onClick={() => setColorGrade(clip.id, { wbGains: undefined })}
+                  >
+                    Clear WB
+                  </button>
+                )}
+              </span>
+            </div>
+            {wbMessage && <p className="cf-muted" role="status">{wbMessage}</p>}
+          </div>
           {BASIC_SLIDERS.map(({ key, label, min, max }) => (
             <GradeSlider
               key={key}
@@ -369,7 +457,7 @@ export function ColorPanel() {
               value={grade[key]}
               min={min}
               max={max}
-              onCommit={(v) => setColorGrade(clip.id, { [key]: v, presetId: undefined })}
+              onCommit={(v, record) => setColorGrade(clip.id, { [key]: v, presetId: undefined }, { recordHistory: record })}
             />
           ))}
         </div>
@@ -396,8 +484,8 @@ export function ColorPanel() {
             value={hsl.saturation}
             min={-100}
             max={100}
-            onCommit={(v) =>
-              setColorGrade(clip.id, { hsl: { [hue]: { ...hsl, saturation: v } }, presetId: undefined })
+            onCommit={(v, record) =>
+              setColorGrade(clip.id, { hsl: { [hue]: { ...hsl, saturation: v } }, presetId: undefined }, { recordHistory: record })
             }
           />
           <GradeSlider
@@ -405,8 +493,8 @@ export function ColorPanel() {
             value={hsl.luminance}
             min={-100}
             max={100}
-            onCommit={(v) =>
-              setColorGrade(clip.id, { hsl: { [hue]: { ...hsl, luminance: v } }, presetId: undefined })
+            onCommit={(v, record) =>
+              setColorGrade(clip.id, { hsl: { [hue]: { ...hsl, luminance: v } }, presetId: undefined }, { recordHistory: record })
             }
           />
         </div>
@@ -443,7 +531,7 @@ export function ColorPanel() {
                 value={grade.lutIntensity}
                 min={0}
                 max={100}
-                onCommit={(v) => setColorGrade(clip.id, { lutIntensity: v })}
+                onCommit={(v, record) => setColorGrade(clip.id, { lutIntensity: v }, { recordHistory: record })}
               />
               <button
                 type="button"
@@ -455,7 +543,7 @@ export function ColorPanel() {
             </>
           )}
           <p className="cf-muted">
-            Preview grading is a close CPU approximation; exported color is the reference.
+            Stacking order: input transform, white balance, tonal, saturation, HSL, curves, then this LUT. Export bakes the same grade math into a LUT, so preview and export colours match.
           </p>
         </div>
       </div>
