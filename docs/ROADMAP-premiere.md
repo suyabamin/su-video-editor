@@ -37,7 +37,7 @@
 | Audio mixer / per-track meter / ducking | ❌ নেই | AudioMeter আছে, mixer নেই |
 | Chroma key / mask / blend mode / adjustment layer / nested sequence | ❌ নেই | — |
 | Export preset / bitrate / fps / 4K / GIF | ✅ আছে | Phase 7: preset/custom/range/queue, WebM VP8, MP3/WAV; 4K short clip verified |
-| Captions / proxy workflow | ❌ নেই | — |
+| Captions / proxy workflow | ✅ আছে | Phase 8: manual/SRT/burn-in captions, opt-in auto-caption, 640×360 proxy, preview scale/cache/FPS meter |
 
 **Architecture সারসংক্ষেপ:** React 19 + TypeScript + Vite, Zustand store (`editorStore.ts` ~1,700 লাইন),
 pure engine (`src/engine/`: clipOps, timeline, renderFrame, exportPlan, ffmpegCommand),
@@ -333,7 +333,7 @@ privacy নিয়ম অটুট (auto-caption opt-in warning সহ)।
 5. ছোট lowercase commit; push শুধু তোমার অনুমতিতে; শুধু `su-video-editor` repo
 6. Session-only privacy অপরিবর্তিত — নতুন storage/upload যোগ নয়
 
-**পরের ধাপ:** Phase 1 (dark theme + workspace) দিয়ে শুরু করা — উপরে concrete task তালিকা তৈরি আছে।
+**অবস্থা:** Phase 1–8 implemented ও verified (সীমাবদ্ধতাগুলো প্রতিটা phase-এ documented)। পরের ধাপ live Vercel deployment verification ও real-media/real-device manual test।
 
 
 ### Phase 7 verification (2026-12-24)
@@ -341,3 +341,12 @@ privacy নিয়ম অটুট (auto-caption opt-in warning সহ)।
 - Presets: YouTube 1080p/4K, HD 720p, Reels/TikTok vertical 1080×1920 (fill), Facebook, WhatsApp small, WebM VP8, GIF, MP3/WAV audio-only; custom format/resolution/fps (24/25/30/60)/video+audio bitrate/aspect fit-fill-stretch, In–Out range, session-only export queue, estimated size.
 - Headless Chromium + synthetic noisy 4s media: 720p H.264 1280×720@30 4.000s; vertical 1080×1920@30 4.000s; GIF 640×360 12fps 47 frames; MP3 4.000s; 24fps low-bitrate 332 KB vs high-bitrate 4.53 MB (estimate ~313 KB / ~4.0 MB); WebM VP8+Vorbis 640×360 range 2.003s; 4K range 1s H.264 3840×2160@30 1.000s. All full-decode OK. Queue GIF+MP3 completed sequentially.
 - Honest limits: VP9 attempt failed in FFmpeg.wasm (memory/encoder), so WebM uses VP8; GIF size estimate is rough for noisy content; 4K long timelines may still run out of memory (warning shown); real-device/live Vercel unverified.
+
+
+### Phase 8 verification (2026-12-24)
+
+- Captions: manual add/edit/delete, style controls, SRT import/export round-trip, preview overlay and burn-in export share the same text renderer; auto-caption is opt-in SpeechRecognition with microphone/online privacy warning (microphone speech only, not timeline-audio transcription).
+- Proxy: dedicated FFmpeg.wasm worker creates a session-only 640×360 max / 15 fps H.264 proxy; preview/source can toggle proxy/original, export always uses original media.
+- Performance: preview Full / 1/2 / 1/4, paused-frame render cache, FPS/render-ms meter, session media+proxy bytes and JS heap readout when available.
+- Headless Chromium synthetic 1920×1080 4s media: SRT round-trip exact; Full 53 fps / 3.8 ms render vs 1/4 58 fps / 0.2 ms; proxy ready in 21s with preview source switching proof; short 720p burn-in export range 0–2s H.264+AAC exactly 2.000s, full decode OK; overflow 0, console errors 0, storage empty.
+- Honest limits: auto-caption not speech-verified headlessly and browser-dependent; proxy generation CPU-heavy on long files and has no audio track; render cache is paused-frame only; real-device/live Vercel verification pending.
