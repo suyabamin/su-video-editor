@@ -217,8 +217,14 @@ export interface ColorCurves {
   blue: CurvePoint[];
 }
 
+export type InputColorSpace = 'rec709' | 'slog3' | 'vlog' | 'logc' | 'dlog';
+
 /** Original ClipForge color-grade model; all scalar controls are -1..1 unless noted. */
 export interface ColorGrade {
+  /** Source encoding decoded before grading; default rec709 (display-referred). */
+  inputSpace?: InputColorSpace;
+  /** Eyedropper white-balance gains in linear RGB (green normalized to 1). */
+  wbGains?: { r: number; g: number; b: number };
   temperature: number;
   tint: number;
   exposure: number;

@@ -2,7 +2,7 @@ import type { AdjustmentSegment, AudioSegment, ExportPlan, VideoSegment } from '
 import { exportExtension, isAudioOnlyFormat, normalizeExportSettings } from './exportSettings.ts';
 import { hexToRgb, normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { ffmpegKeyframeExpression, hasKeyframes } from './keyframes.ts';
-import { evaluateCurve, normalizeColorGrade, HSL_HUES } from './colorGrade.ts';
+import { normalizeColorGrade } from './colorGrade.ts';
 import type { AudioEffectConfig, Clip, MasterAudioSettings, MediaId, VideoEffectConfig } from './types.ts';
 import { dbToLinear, normalizeMasterAudio, normalizeTrackAudioMix, panGains } from './audioMix.ts';
 
@@ -44,14 +44,14 @@ function formatSigned(val: number): string {
 
 function buildVideoEffectFilters(seg: VideoSegment | AdjustmentSegment): string[] {
   const ops: string[] = [];
+  // Legacy per-clip effects (brightness/contrast/saturation/exposure/
+  // temperature) stay as FFmpeg filters, matching the preview CSS filter.
   const brightness = seg.brightness ?? 0;
-  const g = seg.colorGrade ? normalizeColorGrade(seg.colorGrade) : null;
-  const contrast = (seg.contrast ?? 1) * (1 + (g?.contrast ?? 0));
-  const saturation = (seg.saturation ?? 1) * (1 + (g?.saturation ?? 0));
-  const exposure = (seg.exposure ?? 0) + (g?.exposure ?? 0);
-  // FFmpeg eq gamma > 1 brightens midtones (verified with system FFmpeg).
+  const contrast = seg.contrast ?? 1;
+  const saturation = seg.saturation ?? 1;
+  const exposure = seg.exposure ?? 0;
   const gamma = 2 ** exposure;
-  const temperature = (seg.temperature ?? 0) + (g?.temperature ?? 0);
+  const temperature = seg.temperature ?? 0;
   const blurPx = seg.blurPx ?? 0;
 
   if (brightness !== 0 || contrast !== 1 || saturation !== 1 || exposure !== 0) {
@@ -59,58 +59,23 @@ function buildVideoEffectFilters(seg: VideoSegment | AdjustmentSegment): string[
       `eq=brightness=${formatSigned(brightness)}:contrast=${formatSigned(contrast)}:saturation=${formatSigned(saturation)}:gamma=${formatSigned(gamma)}`,
     );
   }
-  if (temperature !== 0 || (g && g.tint !== 0)) {
+  if (temperature !== 0) {
     const redScale = 1 + 0.2 * temperature;
     const blueScale = 1 - 0.2 * temperature;
-    const greenScale = 1 + 0.16 * (g?.tint ?? 0);
     ops.push(
-      `colorchannelmixer=rr=${formatSigned(redScale)}:gg=${formatSigned(greenScale)}:bb=${formatSigned(blueScale)}`,
+      `colorchannelmixer=rr=${formatSigned(redScale)}:gg=1:bb=${formatSigned(blueScale)}`,
     );
   }
-  if (g) {
-    if (g.vibrance !== 0) {
-      ops.push(`vibrance=intensity=${formatSigned(g.vibrance)}`);
-    }
-    const hueLetters: Record<string, string> = {
-      red: 'r', orange: 'r', yellow: 'y', green: 'g',
-      cyan: 'c', blue: 'b', purple: 'b', magenta: 'm',
-    };
-    for (const { id } of HSL_HUES) {
-      const adj = g.hsl[id];
-      if (adj && (adj.saturation !== 0 || adj.luminance !== 0)) {
-        ops.push(
-          `huesaturation=colors=${hueLetters[id]}:saturation=${formatSigned(adj.saturation)}:intensity=${formatSigned(adj.luminance)}`,
-        );
-      }
-    }
-    // Master curve carries tonal ranges; channel curves stay separate.
-    const tonalAt = (x: number) =>
-      g.shadows * 0.22 * (1 - x) ** 2 +
-      g.highlights * 0.22 * x ** 2 +
-      g.whites * 0.18 * Math.max(0, (x - 0.65) / 0.35) ** 2 +
-      g.blacks * 0.18 * Math.max(0, (0.35 - x) / 0.35) ** 2;
-    const masterPoints = [0, 0.25, 0.5, 0.75, 1]
-      .map((x) => `${formatSigned(x)}/${formatSigned(Math.min(1, Math.max(0, evaluateCurve(g.curves.master, x) + tonalAt(x))))}`)
-      .join(' ');
-    const channelPoints = (points: typeof g.curves.red) =>
-      points.map((pt) => `${formatSigned(pt.x)}/${formatSigned(pt.y)}`).join(' ');
-    const hasTonal = g.shadows !== 0 || g.highlights !== 0 || g.whites !== 0 || g.blacks !== 0;
-    const curveParts: string[] = [];
-    if (hasTonal || g.curves.master.some((pt) => Math.abs(pt.x - pt.y) > 1e-6)) {
-      curveParts.push(`master='${masterPoints}'`);
-    }
-    if (g.curves.red.some((pt) => Math.abs(pt.x - pt.y) > 1e-6)) curveParts.push(`red='${channelPoints(g.curves.red)}'`);
-    if (g.curves.green.some((pt) => Math.abs(pt.x - pt.y) > 1e-6)) curveParts.push(`green='${channelPoints(g.curves.green)}'`);
-    if (g.curves.blue.some((pt) => Math.abs(pt.x - pt.y) > 1e-6)) curveParts.push(`blue='${channelPoints(g.curves.blue)}'`);
-    if (curveParts.length > 0) {
-      ops.push(`curves=${curveParts.join(':')}`);
-    }
-    if (seg.lutFile) {
-      ops.push(`lut3d=file='${seg.lutFile}':interp=tetrahedral`);
-    }
-    if (g.sharpness > 0) {
-      ops.push(`unsharp=5:5:${formatSigned(g.sharpness * 1.6)}:5:5:0`);
-    }
+  // Color grade: the exact shared preview math baked into a 33^3 cube by
+  // exportPlan (input transform, WB, filmic tonal, HSL, curves, imported
+  // LUT). One lut3d replaces the old eq/vibrance/huesaturation/curves
+  // approximation, so preview and export colours match.
+  if (seg.lutFile) {
+    ops.push(`lut3d=file='${seg.lutFile}':interp=tetrahedral`);
+  }
+  const sharpness = seg.colorGrade ? normalizeColorGrade(seg.colorGrade).sharpness : 0;
+  if (sharpness > 0) {
+    ops.push(`unsharp=5:5:${formatSigned(sharpness * 0.9)}:5:5:0`);
   }
   if (blurPx > 0) {
     ops.push(`gblur=sigma=${formatSigned(blurPx / 2)}`);

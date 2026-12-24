@@ -7,8 +7,8 @@ import {
 import { clipEnd, clipTimelineDuration, setFades } from './clipOps.ts';
 import { fontById } from './fonts.ts';
 import { textBox } from './textOverlay.ts';
-import { normalizeColorGrade } from './colorGrade.ts';
-import { serializeCubeLut, type CubeLut } from './lut.ts';
+import { bakeGradeLutCube, isNeutralColorGrade, normalizeColorGrade } from './colorGrade.ts';
+import type { CubeLut } from './lut.ts';
 import { normalizeBlendMode, normalizeChromaKey, normalizeClipMask } from './compositing.ts';
 import { cloneMasterAudio, cloneTrackAudioMix, defaultMasterAudio, trackMixFor } from './audioMix.ts';
 import {
@@ -187,6 +187,24 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   const warnings: string[] = [];
   const lutFiles: ExportLutFile[] = [];
   const lutFileByKey = new Map<string, string>();
+  // Bake the full shared grade math (incl. imported LUT) into one 33^3 cube
+  // per distinct grade, so export lut3d matches the preview pipeline.
+  const bakedGradeLutFile = (grade: ColorGrade | undefined): string | undefined => {
+    if (!grade) return undefined;
+    const lut = grade.lutId ? input.luts?.[grade.lutId] : undefined;
+    if (grade.lutId && !lut) {
+      warnings.push('A clip references a LUT that is no longer in this session; exported without it.');
+    }
+    if (isNeutralColorGrade(grade) && !lut) return undefined;
+    const key = JSON.stringify(grade);
+    let file = lutFileByKey.get(key);
+    if (!file) {
+      file = `lut${lutFiles.length}.cube`;
+      lutFileByKey.set(key, file);
+      lutFiles.push({ name: file, content: bakeGradeLutCube(grade, lut, 33) });
+    }
+    return file;
+  };
   let maxDuration = 0;
 
   const anySolo = input.tracks.some((t) => t.solo);
@@ -280,21 +298,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       if (track.kind === 'adjustment' || clip.adjustment) {
         if (!track.hidden) {
           const grade = clip.colorGrade ? normalizeColorGrade(clip.colorGrade) : undefined;
-          let lutFile: string | undefined;
-          if (grade?.lutId) {
-            const lut = input.luts?.[grade.lutId];
-            if (lut) {
-              const key = `${grade.lutId}:${grade.lutIntensity}`;
-              lutFile = lutFileByKey.get(key);
-              if (!lutFile) {
-                lutFile = `lut${lutFiles.length}.cube`;
-                lutFileByKey.set(key, lutFile);
-                lutFiles.push({ name: lutFile, content: serializeCubeLut(lut, grade.lutIntensity) });
-              }
-            } else {
-              warnings.push('An adjustment layer references a LUT that is no longer in this session; exported without it.');
-            }
-          }
+          const lutFile = bakedGradeLutFile(grade);
           adjustmentSegments.push({
             timelineStart: start,
             timelineEnd: end,
@@ -324,21 +328,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
       if (track.kind === 'video' && !track.hidden && (asset.kind === 'video' || asset.kind === 'image')) {
         const safeTransitionSec = Math.min(effects.transitionInSec, dur / 2);
         const grade = clip.colorGrade ? normalizeColorGrade(clip.colorGrade) : undefined;
-        let lutFile: string | undefined;
-        if (grade?.lutId) {
-          const lut = input.luts?.[grade.lutId];
-          if (lut) {
-            const key = `${grade.lutId}:${grade.lutIntensity}`;
-            lutFile = lutFileByKey.get(key);
-            if (!lutFile) {
-              lutFile = `lut${lutFiles.length}.cube`;
-              lutFileByKey.set(key, lutFile);
-              lutFiles.push({ name: lutFile, content: serializeCubeLut(lut, grade.lutIntensity) });
-            }
-          } else {
-            warnings.push('A clip references a LUT that is no longer in this session; exported without it.');
-          }
-        }
+        const lutFile = bakedGradeLutFile(grade);
         videoSegments.push({
           mediaId: asset.id,
           sourceUrl: asset.url,

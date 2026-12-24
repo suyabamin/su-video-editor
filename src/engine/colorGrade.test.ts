@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   applyColorGradeToRgba,
   applyColorPreset,
+  bakeGradeLutCube,
   computeHistogram,
   computeWaveform,
+  decodeLogToLinear,
   defaultColorGrade,
   evaluateCurve,
+  gradePixelFloat,
   isNeutralColorGrade,
   normalizeColorGrade,
+  sliderResponse,
+  tonalCurveValue,
+  whiteBalanceGains,
+  whiteBalanceGainsFromSample,
 } from './colorGrade.ts';
 import { applyLutRgb, parseCubeLut, serializeCubeLut } from './lut.ts';
 
@@ -96,7 +103,7 @@ describe('color grade engine', () => {
   it('exposure and temperature move pixels in the expected direction', () => {
     const px = new Uint8ClampedArray([100, 100, 100, 255]);
     applyColorGradeToRgba(px, 1, 1, { ...defaultColorGrade(), exposure: 0.5, temperature: 0.5 });
-    expect(px[0]).toBeGreaterThan(140);
+    expect(px[0]).toBeGreaterThan(115);
     expect(px[0]).toBeGreaterThan(px[2]);
   });
 
@@ -139,5 +146,112 @@ describe('color grade engine', () => {
     expect(hist.max).toBeGreaterThan(0);
     const wave = computeWaveform(data, 2, 2, 2);
     expect(wave[1].max).toBeGreaterThan(0.9);
+  });
+});
+
+describe('color engine v2 math', () => {
+  it('neutral grade is identity across the range', () => {
+    for (const v of [0, 0.05, 0.18, 0.5, 0.85, 1]) {
+      const [r, g, b] = gradePixelFloat(v, v * 0.8, v * 0.6, defaultColorGrade());
+      expect(r).toBeCloseTo(v, 5);
+      expect(g).toBeCloseTo(v * 0.8, 5);
+      expect(b).toBeCloseTo(v * 0.6, 5);
+    }
+  });
+
+  it('slider response is gentle near centre, full at the ends', () => {
+    expect(sliderResponse(0)).toBe(0);
+    expect(sliderResponse(1)).toBeCloseTo(1, 6);
+    expect(Math.abs(sliderResponse(0.25))).toBeLessThan(0.14);
+    // A +25 exposure move on mid grey is a small, professional step.
+    const base = gradePixelFloat(0.5, 0.5, 0.5, defaultColorGrade())[0];
+    const moved = gradePixelFloat(0.5, 0.5, 0.5, { ...defaultColorGrade(), exposure: 0.25 })[0];
+    expect(moved - base).toBeGreaterThan(0.02);
+    expect(moved - base).toBeLessThan(0.09);
+    const temp = gradePixelFloat(0.5, 0.5, 0.5, { ...defaultColorGrade(), temperature: 0.25 });
+    expect(Math.abs(temp[0] - temp[2])).toBeLessThan(0.06);
+  });
+
+  it('tonal curve is monotonic even at extreme combinations', () => {
+    const extremes = [
+      { contrast: 1, highlights: 1, shadows: 1, whites: 1, blacks: 1 },
+      { contrast: 1, highlights: -1, shadows: -1, whites: -1, blacks: -1 },
+      { contrast: -1, highlights: -1, shadows: 1, whites: -1, blacks: 1 },
+      { contrast: 1, highlights: -1, shadows: 1, whites: 1, blacks: 1 },
+    ];
+    for (const combo of extremes) {
+      const grade = { ...defaultColorGrade(), ...combo };
+      let prev = -Infinity;
+      for (let i = 0; i <= 200; i += 1) {
+        const y = tonalCurveValue(i / 200, grade);
+        expect(y).toBeGreaterThanOrEqual(prev - 1e-9);
+        prev = y;
+      }
+    }
+  });
+
+  it('highlight rolloff recovers brights without hard clipping or grey mush', () => {
+    const grade = { ...defaultColorGrade(), exposure: 0.6, highlights: -1 };
+    const bright = gradePixelFloat(0.95, 0.9, 0.85, grade);
+    const mid = gradePixelFloat(0.5, 0.5, 0.5, grade);
+    expect(bright[0]).toBeLessThan(1);
+    expect(bright[0]).toBeGreaterThan(0.75);
+    expect(bright[0]).toBeGreaterThan(bright[2]); // hue separation survives
+    expect(mid[0]).toBeGreaterThan(0.55); // exposure still lifts midtones
+    // Gradient stays ordered (no banding inversion) through the shoulder.
+    let prev = -1;
+    for (let i = 0; i <= 40; i += 1) {
+      const v = 0.6 + (i / 40) * 0.4;
+      const out = gradePixelFloat(v, v, v, grade)[0];
+      expect(out).toBeGreaterThan(prev);
+      prev = out;
+    }
+  });
+
+  it('eyedropper gains neutralise an orange cast', () => {
+    const cast: [number, number, number] = [0.72, 0.55, 0.38];
+    const gains = whiteBalanceGainsFromSample(...cast);
+    expect(gains).not.toBeNull();
+    const fixed = gradePixelFloat(...cast, { ...defaultColorGrade(), wbGains: gains ?? undefined });
+    expect(Math.abs(fixed[0] - fixed[1])).toBeLessThan(0.02);
+    expect(Math.abs(fixed[1] - fixed[2])).toBeLessThan(0.02);
+    expect(whiteBalanceGainsFromSample(0.01, 0.01, 0.01)).toBeNull();
+    const warm = whiteBalanceGains(1, 0);
+    expect(warm.r).toBeGreaterThan(1.1);
+    expect(warm.b).toBeLessThan(0.9);
+    expect(whiteBalanceGains(0, 0)).toEqual({ r: 1, g: 1, b: 1 });
+  });
+
+  it('log transforms decode middle grey near 0.18 linear', () => {
+    expect(decodeLogToLinear('slog3', 420 / 1023)).toBeCloseTo(0.18, 3);
+    expect(decodeLogToLinear('vlog', 0.423)).toBeCloseTo(0.18, 2);
+    expect(decodeLogToLinear('logc', 0.385537 + 0.247189 * Math.log10(5.555556 * 0.18 + 0.052272))).toBeCloseTo(0.18, 3);
+    // S-Log3 grey through the full pipeline lands near display middle grey,
+    // and log highlights roll off below clipping.
+    const grey = gradePixelFloat(420 / 1023, 420 / 1023, 420 / 1023, {
+      ...defaultColorGrade(), inputSpace: 'slog3',
+    });
+    expect(grey[0]).toBeGreaterThan(0.4);
+    expect(grey[0]).toBeLessThan(0.6);
+    const hi = gradePixelFloat(0.95, 0.95, 0.95, { ...defaultColorGrade(), inputSpace: 'slog3' });
+    expect(hi[0]).toBeLessThanOrEqual(1);
+    expect(hi[0]).toBeGreaterThan(grey[0]);
+  });
+
+  it('baked grade LUT matches the preview math within interpolation error', () => {
+    const grade = {
+      ...defaultColorGrade(),
+      temperature: 0.4, exposure: 0.3, contrast: 0.4, highlights: -0.5,
+      shadows: 0.3, saturation: 0.3, vibrance: 0.2,
+    };
+    const baked = parseCubeLut(bakeGradeLutCube(grade, undefined, 33), 'baked.cube', 'baked');
+    expect(baked.size).toBe(33);
+    for (const [r, g, b] of [[0.2, 0.4, 0.6], [0.8, 0.5, 0.3], [0.5, 0.5, 0.5], [0.95, 0.9, 0.85]] as const) {
+      const preview = gradePixelFloat(r, g, b, grade);
+      const exported = applyLutRgb(baked, r, g, b);
+      for (let c = 0; c < 3; c += 1) {
+        expect(Math.abs(preview[c] - exported[c])).toBeLessThan(0.02);
+      }
+    }
   });
 });

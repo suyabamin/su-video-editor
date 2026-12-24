@@ -154,6 +154,7 @@ function cloneSnapshot(
       colorGrade: clip.colorGrade
         ? {
             ...clip.colorGrade,
+            wbGains: clip.colorGrade.wbGains ? { ...clip.colorGrade.wbGains } : undefined,
             hsl: Object.fromEntries(
               Object.entries(clip.colorGrade.hsl).map(([k, v]) => [k, v ? { ...v } : v]),
             ),
@@ -412,7 +413,7 @@ export interface EditorState {
   setClipEffects: (id: ClipId, patch: ClipEffectsPatch) => void;
   setClipTransition: (id: ClipId, kind: TransitionKind, seconds: number) => void;
   resetClipEffects: (id: ClipId) => void;
-  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>) => void;
+  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>, opts?: { recordHistory?: boolean }) => void;
   applyColorPresetToClip: (id: ClipId, presetId: string) => void;
   resetColorGrade: (id: ClipId) => void;
   importLutForClip: (id: ClipId, lut: CubeLut) => void;
@@ -2049,7 +2050,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
-  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>) => {
+  setColorGrade: (id: ClipId, patch: Partial<ColorGrade>, opts?: { recordHistory?: boolean }) => {
     const state = get();
     const clip = state.clips[id];
     if (!clip) return;
@@ -2071,7 +2072,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       presetId: patch.presetId ?? current.presetId,
     });
     if (JSON.stringify(current) === JSON.stringify(merged)) return;
-    const nextHistory = push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
+    // Live slider drags record history once (first move), then update freely.
+    const nextHistory = opts?.recordHistory === false
+      ? state.history
+      : push(state.history, cloneSnapshot(state.tracks, state.clips, state.audioMaster));
     set({
       clips: { ...state.clips, [id]: { ...clip, colorGrade: merged } },
       history: nextHistory,
