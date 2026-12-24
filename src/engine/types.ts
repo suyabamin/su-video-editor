@@ -13,7 +13,32 @@ export interface MediaAsset {
   height?: number;
   thumbnailUrls?: string[]; // in-memory data URLs, session-only
   peaks?: number[]; // waveform peaks 0..1, session-only
+  /** Phase 8 low-resolution preview proxy (session Blob URL only). */
+  proxyUrl?: string;
+  proxyWidth?: number;
+  proxyHeight?: number;
+  proxySizeBytes?: number;
+  proxyStatus?: 'none' | 'generating' | 'ready' | 'error';
+  proxyError?: string;
 }
+
+export interface Caption {
+  id: string;
+  start: number; // timeline seconds
+  end: number; // timeline seconds, > start
+  text: string;
+}
+
+export interface CaptionStyle {
+  fontSizePct: number; // percent of frame height
+  color: string;
+  backgroundColor: string;
+  backgroundOpacity: number; // 0..1
+  yPct: number; // center y, percent of frame height
+  fontId: string;
+}
+
+export type PreviewScale = 1 | 0.5 | 0.25;
 
 export type TrackId = string;
 export type ClipId = string;
@@ -142,7 +167,7 @@ export interface MasterAudioSettings {
 
 export type TimelineTool = 'select' | 'razor' | 'hand' | 'zoom' | 'text';
 export type LeftPanelTab = 'project' | 'effects';
-export type RightPanelTab = 'properties' | 'effects' | 'color' | 'audio';
+export type RightPanelTab = 'properties' | 'effects' | 'color' | 'audio' | 'captions';
 export type MonitorMode = 'dual' | 'source' | 'program';
 
 export type AudioEffectType = 'stabilizer' | 'noise-remover' | 'compressor' | 'equalizer';

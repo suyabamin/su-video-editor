@@ -7,7 +7,7 @@ import {
 } from '../../engine/exportSettings.ts';
 import { buildFFmpegCommand } from '../../engine/ffmpegCommand.ts';
 import type { CubeLut } from '../../engine/lut.ts';
-import type { Clip, ClipId, MasterAudioSettings, MediaAsset, MediaId, Track } from '../../engine/types.ts';
+import type { Caption, CaptionStyle, Clip, ClipId, MasterAudioSettings, MediaAsset, MediaId, Track } from '../../engine/types.ts';
 import { formatExportErrorMessage } from '../../workers/exportError.ts';
 import {
   isExportWorkerOutMessage,
@@ -20,6 +20,9 @@ export interface ExportInput {
   media: Record<MediaId, MediaAsset>;
   luts?: Record<string, CubeLut>;
   audioMaster?: MasterAudioSettings;
+  captions?: Caption[];
+  captionStyle?: CaptionStyle;
+  burnInCaptions?: boolean;
 }
 
 export type ExportTask = Promise<Blob> & {
@@ -76,6 +79,9 @@ export function startExport(
     media: input.media,
     luts: input.luts,
     audioMaster: input.audioMaster,
+    captions: input.captions,
+    captionStyle: input.captionStyle,
+    burnInCaptions: input.burnInCaptions,
     ...(typeof resolutionOrSettings === 'string'
       ? { resolution: resolutionOrSettings }
       : { settings: resolutionOrSettings }),

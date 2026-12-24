@@ -16,8 +16,11 @@ import {
   normalizeExportSettings,
   type ExportSettings,
 } from './exportSettings.ts';
+import { normalizeCaptionStyle, sortCaptions } from './captions.ts';
 import type {
   AudioEffectConfig,
+  Caption,
+  CaptionStyle,
   BlendMode,
   ChromaKey,
   Clip,
@@ -131,6 +134,11 @@ export interface TextSegment {
   y: number;
   fadeIn: number;
   fadeOut: number;
+  backgroundColor?: string;
+  backgroundOpacity?: number;
+  maxWidth?: number;
+  fontWeight?: number;
+  isCaption?: boolean;
 }
 
 export interface ExportLutFile {
@@ -159,6 +167,9 @@ export interface BuildExportPlanInput {
   settings?: Partial<ExportSettings>;
   luts?: Record<string, CubeLut>;
   audioMaster?: MasterAudioSettings;
+  captions?: Caption[];
+  captionStyle?: Partial<CaptionStyle>;
+  burnInCaptions?: boolean;
 }
 
 /** Build a pure serializable ExportPlan from tracks, clips, and media metadata. */
@@ -404,6 +415,33 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan | { err
   }
   };
   processTracks(input.tracks, input.clips, 0, 1, undefined, 0);
+
+  // Phase 8 captions burn in through the same text-PNG pipeline as text clips.
+  if (input.burnInCaptions !== false && input.captions?.length) {
+    const style = normalizeCaptionStyle(input.captionStyle);
+    const fontEntry = fontById(style.fontId);
+    for (const caption of sortCaptions(input.captions)) {
+      maxDuration = Math.max(maxDuration, caption.end);
+      textSegments.push({
+        text: caption.text,
+        fontId: fontEntry.id,
+        fontFamily: fontEntry.family,
+        timelineStart: caption.start,
+        timelineEnd: caption.end,
+        fontPx: (style.fontSizePct / 100) * targetResolution.height,
+        color: style.color,
+        x: targetResolution.width / 2,
+        y: (style.yPct / 100) * targetResolution.height,
+        fadeIn: 0,
+        fadeOut: 0,
+        backgroundColor: style.backgroundColor,
+        backgroundOpacity: style.backgroundOpacity,
+        maxWidth: targetResolution.width * 0.88,
+        fontWeight: 600,
+        isCaption: true,
+      });
+    }
+  }
 
   // Optional In-Out range export: clip every segment to the range and
   // shift the timeline so the range starts at 0.

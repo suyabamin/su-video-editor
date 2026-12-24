@@ -111,6 +111,10 @@ export async function writeTextOverlayPngs(
       color: seg.color,
       x: seg.x,
       y: seg.y,
+      backgroundColor: seg.backgroundColor,
+      backgroundOpacity: seg.backgroundOpacity,
+      maxWidth: seg.maxWidth,
+      fontWeight: seg.fontWeight,
     });
 
     const blob = await canvas.convertToBlob({ type: 'image/png' });
