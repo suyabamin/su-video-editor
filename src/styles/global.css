@@ -1713,3 +1713,33 @@ body,
 @media (max-width: 560px) {
   .cf-export-grid { grid-template-columns: 1fr; }
 }
+
+/* Phase 8 captions, proxy, performance */
+.cf-caption-panel { min-width: 0; }
+.cf-caption-panel h3, .cf-caption-panel h4 { margin: 4px 0 8px; }
+.cf-caption-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.cf-check-row { display: flex; align-items: center; gap: 7px; min-height: 32px; font-size: 12px; }
+.cf-check-row input { accent-color: var(--cf-accent); }
+.cf-caption-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 5px; }
+.cf-caption-list li { display: flex; gap: 4px; align-items: stretch; min-width: 0; }
+.cf-caption-item { flex: 1; min-width: 0; text-align: left; display: grid; gap: 2px; padding: 7px 8px; border: 1px solid var(--cf-border, #333); border-radius: 4px; background: #17171b; color: var(--cf-text); cursor: pointer; }
+.cf-caption-item span { font-size: 10px; color: var(--cf-muted, #9a9aa3); }
+.cf-caption-item strong { overflow-wrap: anywhere; font-size: 12px; }
+.cf-caption-selected .cf-caption-item { border-color: var(--cf-accent); }
+.cf-caption-editor { display: grid; gap: 8px; margin: 12px 0; }
+.cf-caption-editor label, .cf-caption-colors label { display: grid; gap: 4px; font-size: 11px; color: var(--cf-muted, #9a9aa3); }
+.cf-caption-editor textarea, .cf-caption-editor input { width: 100%; box-sizing: border-box; background: #111114; color: var(--cf-text); border: 1px solid var(--cf-border-strong, #444); border-radius: 3px; padding: 7px; }
+.cf-caption-times, .cf-caption-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cf-slider-row { display: grid; grid-template-columns: 92px 1fr 42px; gap: 7px; align-items: center; min-height: 36px; font-size: 11px; }
+.cf-slider-row input[type='range'] { width: 100%; min-width: 0; }
+.cf-caption-colors input[type='color'] { width: 100%; min-height: 36px; padding: 2px; }
+.cf-preview-scale { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+.cf-preview-scale select { background: #111114; color: var(--cf-text); border: 1px solid var(--cf-border-strong, #444); border-radius: 3px; min-height: 32px; }
+.cf-proxy-toggle { min-height: 32px; }
+.cf-frame-stats { font-size: 10px; color: var(--cf-muted, #9a9aa3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cf-monitor-readout { flex-wrap: wrap; }
+@media (max-width: 768px) {
+  .cf-check-row, .cf-preview-scale select { min-height: 44px; }
+  .cf-caption-editor textarea, .cf-caption-editor input { min-height: 44px; font-size: 16px; }
+  .cf-frame-stats { white-space: normal; }
+}

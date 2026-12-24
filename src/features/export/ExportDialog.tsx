@@ -39,6 +39,10 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
   const media = useEditorStore((s) => s.media);
   const luts = useEditorStore((s) => s.luts);
   const audioMaster = useEditorStore((s) => s.audioMaster);
+  const captions = useEditorStore((s) => s.captions);
+  const captionStyle = useEditorStore((s) => s.captionStyle);
+  const burnInCaptions = useEditorStore((s) => s.burnInCaptions);
+  const setBurnInCaptions = useEditorStore((s) => s.setBurnInCaptions);
 
   const [settings, setSettings] = useState<ExportSettings>(DEFAULT_EXPORT_SETTINGS);
   const [useRange, setUseRange] = useState(false);
@@ -81,6 +85,9 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     media,
     luts,
     audioMaster,
+    captions,
+    captionStyle,
+    burnInCaptions,
     settings: effectiveSettings,
   });
   const clipCount = Object.keys(clips).length;
@@ -98,7 +105,7 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
     setQueueLabel(label);
     setProgress(0);
     const task = startExport(
-      { tracks, clips, media, luts, audioMaster },
+      { tracks, clips, media, luts, audioMaster, captions, captionStyle, burnInCaptions },
       itemSettings,
       (percent) => {
         setProgress(percent);
@@ -201,7 +208,13 @@ export function ExportDialog({ onClose }: ExportDialogProps) {
           <div>Duration: {formatDuration(durationSec)}</div>
           <div>Clips: {clipCount}</div>
           <div>Estimated size: ~{formatBytes(estimatedBytes)}</div>
+          <div>Captions: {captions.length}</div>
         </div>
+        <label className="cf-check-row">
+          <input type="checkbox" checked={burnInCaptions} disabled={isExporting || captions.length === 0}
+            onChange={(e) => setBurnInCaptions(e.target.checked)} />
+          Burn captions into export (export always uses original media, not proxies)
+        </label>
 
         <label className="cf-export-field">
           <span>Preset</span>

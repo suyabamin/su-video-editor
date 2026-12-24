@@ -185,3 +185,14 @@ Run these checks after each phase. Mark each item only after testing in the brow
 - [x] Live slider preview while dragging (one undo step per drag)
 - [x] Verified headless Chromium (synthetic gradient/color chart): eyedropper neutralised orange cast 187/142/96 -> 142/142/142; graded preview mean RGB 154.7/147.6/129.6 vs exported frame 151.4/144.9/126.4 (delta ~3 code values from YUV/compression); 720p export 4.000s full decode OK; console errors 0; storage empty; crossOriginIsolated=true
 - [ ] Manual: real log footage grading, real-device touch, live Vercel verification
+
+## Phase 8 — Captions / Proxy / Performance (2026-12-24)
+- [x] Caption track state (session-only, undoable): manual add/edit/delete at playhead, timing + multiline text, style (font size, vertical position, text/background color, background opacity), preview overlay with shared text renderer, burn-in export through the same text-PNG pipeline
+- [x] SRT import/export with round-trip preservation (including Bangla multiline cues); invalid blocks skipped
+- [x] Auto-caption opt-in only: browser SpeechRecognition when available, explicit microphone/online-processing privacy warning before starting, never on by default; it transcribes microphone speech, not timeline audio directly
+- [x] Proxy workflow: per-video 640x360 max / 15 fps H.264 proxy generated in a dedicated FFmpeg.wasm worker, session Blob URL only, preview/source toggle, remove proxy; export plan always uses original media URL (unit + browser verified)
+- [x] Performance: preview resolution Full / 1/2 / 1/4, paused-frame render cache with hit counter, live FPS + render-ms meter, session media/proxy byte estimate and JS heap readout when the browser exposes it
+- [x] Verified headless Chromium (synthetic 1920x1080 4s media + SRT): caption preview canvas dark/light pixel proof, SRT download round-trip exact, Full preview 53 fps / 3.8 ms render vs 1/4 preview 58 fps / 0.2 ms render (160x90 canvas), proxy generated in 21s and preview video switched 1920x1080 original -> 640x360 proxy and back via toggle, overflow 0 desktop/tablet/mobile, console errors 0, storage empty, external requests 0, crossOriginIsolated=true
+- [x] Short 720p burn-in export (range 0-2s): H.264 1280x720@30 + AAC, exactly 2.000s, full decode OK, exported caption frame dark/light pixel proof
+- [x] Verified: typecheck, lint, 265/265 tests (53 files), production build, git diff --check
+- [ ] Partial/manual: auto-caption depends on browser/microphone and was not speech-verified headlessly; proxy generation is CPU-heavy for long/large files and proxy has no audio track (preview audio still comes from originals); preview cache is paused-frame only; real media/device touch and live Vercel verification pending

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { formatTimecode } from '../../lib/format.ts';
+import { previewMediaUrl } from '../../engine/proxy.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
 /**
@@ -16,6 +17,7 @@ export function SourceMonitor() {
   const setSourceOut = useEditorStore((s) => s.setSourceOut);
   const clearSourceRange = useEditorStore((s) => s.clearSourceRange);
   const insertSourceRange = useEditorStore((s) => s.insertSourceRange);
+  const useProxies = useEditorStore((s) => s.useProxies);
 
   const asset = selectedMediaId ? media[selectedMediaId] : undefined;
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -104,7 +106,8 @@ export function SourceMonitor() {
               mediaRef.current = node;
             }}
             className="cf-source-video"
-            src={asset.url}
+            src={previewMediaUrl(asset, useProxies)}
+            data-proxy={previewMediaUrl(asset, useProxies) !== asset.url ? 'true' : 'false'}
             preload="metadata"
             playsInline
             onTimeUpdate={(e) => setSourceTime(e.currentTarget.currentTime)}
