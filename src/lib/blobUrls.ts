@@ -7,6 +7,13 @@ export function createBlobUrl(file: File): string {
   return url;
 }
 
+/** Create and track an object URL for a generated session-only Blob (e.g. proxy). */
+export function createBlobUrlFromBlob(blob: Blob): string {
+  const url = URL.createObjectURL(blob);
+  activeUrls.add(url);
+  return url;
+}
+
 /** Revoke a tracked object URL; unknown URLs are ignored as a no-op. */
 export function revokeBlobUrl(url: string): void {
   if (!activeUrls.delete(url)) {

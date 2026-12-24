@@ -1,5 +1,6 @@
 import { useMemo, useState, type DragEvent } from 'react';
 import type { MediaKind } from '../../engine/types.ts';
+import { shouldSuggestProxy } from '../../engine/proxy.ts';
 import { formatBytes, formatDuration } from '../../lib/format.ts';
 import { useEditorStore } from '../../store/editorStore.ts';
 
@@ -14,6 +15,9 @@ export function MediaList() {
   const selectMedia = useEditorStore((s) => s.selectMedia);
   const addClipToTrack = useEditorStore((s) => s.addClipToTrack);
   const removeMedia = useEditorStore((s) => s.removeMedia);
+  const generateProxy = useEditorStore((s) => s.generateProxy);
+  const removeProxy = useEditorStore((s) => s.removeProxy);
+  const useProxies = useEditorStore((s) => s.useProxies);
 
   const [selectedTracks, setSelectedTracks] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
@@ -138,6 +142,8 @@ export function MediaList() {
                       </span>
                     ) : null}
                     {asset.kind !== 'image' && <span>{formatDuration(asset.durationSec)}</span>}
+                    {asset.proxyStatus === 'ready' && <span>proxy {formatBytes(asset.proxySizeBytes ?? 0)}</span>}
+                    {asset.proxyStatus === 'error' && <span>proxy failed</span>}
                   </div>
                 </div>
                 <div className="cf-media-actions" onClick={(e) => e.stopPropagation()}>
@@ -173,6 +179,20 @@ export function MediaList() {
                   >
                     Preview
                   </button>
+                  {asset.kind === 'video' && (
+                    asset.proxyStatus === 'ready' ? (
+                      <button type="button" className="cf-media-action" aria-label={`Remove proxy for ${asset.name}`}
+                        onClick={() => removeProxy(asset.id)}>
+                        Proxy {asset.proxyWidth}×{asset.proxyHeight} {useProxies ? 'on' : 'off'} · remove
+                      </button>
+                    ) : (
+                      <button type="button" className="cf-media-action" aria-label={`Generate proxy for ${asset.name}`}
+                        disabled={asset.proxyStatus === 'generating'}
+                        onClick={() => void generateProxy(asset.id)}>
+                        {asset.proxyStatus === 'generating' ? 'Making proxy…' : shouldSuggestProxy(asset) ? 'Make proxy (recommended)' : 'Make proxy'}
+                      </button>
+                    )
+                  )}
                   <button
                     type="button"
                     className="cf-media-remove"

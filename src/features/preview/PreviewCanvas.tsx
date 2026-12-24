@@ -6,6 +6,9 @@ import { motionAt } from '../../engine/keyframes.ts';
 import { resolvePreviewLayers, type PreviewLayer } from '../../engine/previewMapping.ts';
 import { renderAdjustmentLayer, renderFrame, type FrameTransform } from '../../engine/renderFrame.ts';
 import { drawTextLayer } from '../../engine/textLayer.ts';
+import { activeCaptionAt } from '../../engine/captions.ts';
+import { previewCanvasSize, updateFrameStats, EMPTY_FRAME_STATS } from '../../engine/performance.ts';
+import { previewMediaUrl } from '../../engine/proxy.ts';
 import { activeTextClips, textBox, textOpacity } from '../../engine/textOverlay.ts';
 import type { Clip, ClipId, Track } from '../../engine/types.ts';
 import { isFontLoaded, loadFont } from '../../lib/fontLoader.ts';
@@ -44,14 +47,35 @@ function drawTextOverlays(
   }
 }
 
+function drawCaptionOverlay(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  const state = useEditorStore.getState();
+  if (!state.captionsEnabled) return;
+  const caption = activeCaptionAt(state.captions, state.playhead);
+  if (!caption) return;
+  const style = state.captionStyle;
+  const entry = fontById(style.fontId);
+  drawTextLayer(ctx, {
+    text: caption.text,
+    family: isFontLoaded(entry.id) ? entry.family : 'sans-serif',
+    fontPx: (style.fontSizePct / 100) * height,
+    color: style.color,
+    x: width / 2,
+    y: (style.yPct / 100) * height,
+    backgroundColor: style.backgroundColor,
+    backgroundOpacity: style.backgroundOpacity,
+    maxWidth: width * 0.88,
+    fontWeight: 600,
+  });
+}
+
 function effectiveClip(layer: PreviewLayer): Clip {
   return { ...layer.clip, startOnTimeline: layer.timelineStart };
 }
 
-function layerEffects(layer: PreviewLayer, playhead: number): FrameEffects {
+function layerEffects(layer: PreviewLayer, playhead: number, width = CANVAS_WIDTH, height = CANVAS_HEIGHT): FrameEffects {
   const state = useEditorStore.getState();
   const clip = effectiveClip(layer);
-  const effects = frameEffectsFor(clip, playhead, CANVAS_WIDTH, CANVAS_HEIGHT, {
+  const effects = frameEffectsFor(clip, playhead, width, height, {
     lut: clip.colorGrade?.lutId ? state.luts[clip.colorGrade.lutId] : undefined,
     bypassColor: state.colorBypass,
   });
@@ -96,6 +120,10 @@ export function PreviewCanvas() {
   const isPlaying = useEditorStore((s) => s.isPlaying);
   const setPlayhead = useEditorStore((s) => s.setPlayhead);
   const setIsPlaying = useEditorStore((s) => s.setIsPlaying);
+  const previewScale = useEditorStore((s) => s.previewScale);
+  const useProxies = useEditorStore((s) => s.useProxies);
+  const setFrameStats = useEditorStore((s) => s.setFrameStats);
+  const canvasSize = previewCanvasSize(previewScale);
 
   const hasClips = Object.keys(clips).length > 0;
   const layers = hasClips ? resolvePreviewLayers({ tracks, clips, media }, playhead) : [];
@@ -147,15 +175,41 @@ export function PreviewCanvas() {
   useEffect(() => {
     let rafId = 0;
     let active = true;
+    let lastCacheKey = '';
+    let lastCacheAt = 0;
+    let lastFrameAt = performance.now();
+    let stats = { ...EMPTY_FRAME_STATS };
+    let lastStatsAt = 0;
     const draw = () => {
       if (!active) return;
+      const frameStarted = performance.now();
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
+      const width = canvasSize.width;
+      const height = canvasSize.height;
       if (ctx) {
         const state = useEditorStore.getState();
-        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        // Paused-frame render cache: identical paused frame is not redrawn.
+        const layerKey = state.isPlaying ? '' : resolvePreviewLayers(state, state.playhead)
+          .map((l) => `${l.key}:${l.sourceTime.toFixed(3)}`).join('|');
+        const cacheKey = state.isPlaying ? '' : JSON.stringify([
+          state.playhead.toFixed(3), layerKey, state.captions, state.captionStyle,
+          state.captionsEnabled, state.colorBypass, previewScale, fontTick,
+          Object.keys(state.clips).length,
+          [...elementRefs.current.values()].map((el) => el instanceof HTMLVideoElement ? `${el.readyState}:${el.currentTime.toFixed(2)}:${el.currentSrc}` : `${el.complete}:${el.currentSrc}`).join('|'),
+        ]);
+        if (!state.isPlaying && cacheKey && cacheKey === lastCacheKey && frameStarted - lastCacheAt < 500) {
+          stats = updateFrameStats(stats, frameStarted - lastFrameAt, false, performance.now() - frameStarted);
+          lastFrameAt = frameStarted;
+          if (frameStarted - lastStatsAt > 500) { lastStatsAt = frameStarted; setFrameStats(stats); }
+          rafId = requestAnimationFrame(draw);
+          return;
+        }
+        lastCacheKey = cacheKey;
+        lastCacheAt = frameStarted;
+        ctx.clearRect(0, 0, width, height);
         ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.fillRect(0, 0, width, height);
 
         if (Object.keys(state.clips).length > 0) {
           const liveLayers = resolvePreviewLayers(state, state.playhead);
@@ -164,12 +218,12 @@ export function PreviewCanvas() {
             ctx.font = '16px system-ui, -apple-system, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('No clip at playhead', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+            ctx.fillText('No clip at playhead', width / 2, height / 2);
           }
           for (const layer of liveLayers) {
-            const effects = layerEffects(layer, state.playhead);
+            const effects = layerEffects(layer, state.playhead, width, height);
             if (layer.kind === 'adjustment') {
-              renderAdjustmentLayer(ctx, CANVAS_WIDTH, CANVAS_HEIGHT, effects);
+              renderAdjustmentLayer(ctx, width, height, effects);
               continue;
             }
             const el = elementRefs.current.get(layer.key);
@@ -177,28 +231,32 @@ export function PreviewCanvas() {
             if (el instanceof HTMLVideoElement && el.readyState < 2) continue;
             if (el instanceof HTMLImageElement && (!el.complete || el.naturalWidth === 0)) continue;
             renderFrame(
-              ctx, el, CANVAS_WIDTH, CANVAS_HEIGHT,
+              ctx, el, width, height,
               layerTransform(layer, state.playhead), effects, { clear: false },
             );
           }
-          drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, CANVAS_WIDTH, CANVAS_HEIGHT);
+          drawTextOverlays(ctx, state.clips, state.tracks, state.playhead, width, height);
+          drawCaptionOverlay(ctx, width, height);
         } else if (singleKind === 'video' && singleVideoRef.current && singleVideoRef.current.readyState >= 2) {
-          renderFrame(ctx, singleVideoRef.current, CANVAS_WIDTH, CANVAS_HEIGHT);
+          renderFrame(ctx, singleVideoRef.current, width, height);
         } else if (singleKind === 'image' && singleImageRef.current?.complete && singleImageRef.current) {
-          renderFrame(ctx, singleImageRef.current, CANVAS_WIDTH, CANVAS_HEIGHT);
+          renderFrame(ctx, singleImageRef.current, width, height);
         } else if (singleKind === 'audio') {
           ctx.fillStyle = '#ffffff';
           ctx.font = '16px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`Audio: ${singleName ?? ''}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+          ctx.fillText(`Audio: ${singleName ?? ''}`, width / 2, height / 2);
         }
       }
+      stats = updateFrameStats(stats, frameStarted - lastFrameAt, true, performance.now() - frameStarted);
+      lastFrameAt = frameStarted;
+      if (frameStarted - lastStatsAt > 500) { lastStatsAt = frameStarted; setFrameStats(stats); }
       rafId = requestAnimationFrame(draw);
     };
     rafId = requestAnimationFrame(draw);
     return () => { active = false; cancelAnimationFrame(rafId); };
-  }, [singleId, singleKind, singleName, fontTick]);
+  }, [singleId, singleKind, singleName, fontTick, canvasSize.width, canvasSize.height, previewScale, setFrameStats]);
 
   // Single-media playback sync.
   useEffect(() => {
@@ -237,8 +295,9 @@ export function PreviewCanvas() {
         id="cf-program-canvas"
         data-testid="program-canvas"
         className="cf-preview-canvas"
-        width={CANVAS_WIDTH}
-        height={CANVAS_HEIGHT}
+        width={canvasSize.width}
+        height={canvasSize.height}
+        data-preview-scale={previewScale}
       />
       {layers.map((layer) => {
         if (!layer.mediaId) return null;
@@ -249,13 +308,13 @@ export function PreviewCanvas() {
           else elementRefs.current.delete(layer.key);
         };
         return layer.kind === 'video' ? (
-          <video key={layer.key} ref={setRef} src={asset.url} preload="auto" muted playsInline hidden />
+          <video key={layer.key} ref={setRef} src={previewMediaUrl(asset, useProxies)} data-proxy={previewMediaUrl(asset, useProxies) !== asset.url ? 'true' : 'false'} preload="auto" muted playsInline hidden />
         ) : (
           <img key={layer.key} ref={setRef} src={asset.url} alt={asset.name} hidden />
         );
       })}
       {singleAsset?.kind === 'video' && (
-        <video ref={singleVideoRef} key={singleAsset.id} src={singleAsset.url} preload="auto" playsInline hidden />
+        <video ref={singleVideoRef} key={singleAsset.id} src={previewMediaUrl(singleAsset, useProxies)} data-proxy={previewMediaUrl(singleAsset, useProxies) !== singleAsset.url ? 'true' : 'false'} preload="auto" playsInline hidden />
       )}
       {singleAsset?.kind === 'image' && (
         <img ref={singleImageRef} key={singleAsset.id} src={singleAsset.url} alt={singleAsset.name} hidden />
